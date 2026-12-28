@@ -141,7 +141,7 @@ BEGIN
   -- selection is rejected even when the second caller is currently on turn.
   PERFORM set_config('request.jwt.claim.sub', v_user_one::text, true);
   PERFORM public.select_draft_player_with_position_in_room(
-    v_second_room, '10000000-0000-4000-8000-000000000010', 1, 'shift'
+    v_second_room, '10000000-0000-4000-8000-000000000010', 1::smallint, 'shift'
   );
   IF (SELECT count(*) FROM public.team_selections WHERE room_id = v_room) <> 0
      OR (SELECT count(*) FROM public.team_selections WHERE room_id = v_second_room) <> 1 THEN
@@ -149,19 +149,19 @@ BEGIN
   END IF;
 
   PERFORM set_config('request.jwt.claim.sub', v_first::text, true);
-  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_one, 5, 'shift');
+  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_one, 5::smallint, 'shift');
   PERFORM set_config('request.jwt.claim.sub', v_second::text, true);
   v_failed := false;
   BEGIN
-    PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_one, 1, 'shift');
+    PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_one, 1::smallint, 'shift');
   EXCEPTION WHEN OTHERS THEN v_failed := true;
   END;
   IF NOT v_failed OR (SELECT count(*) FROM public.team_selections WHERE room_id = v_room) <> 1 THEN
     RAISE EXCEPTION 'Duplicate player was accepted or modified the room';
   END IF;
-  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_two, 5, 'shift');
+  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_two, 5::smallint, 'shift');
   PERFORM set_config('request.jwt.claim.sub', v_first::text, true);
-  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_three, 5, 'shift');
+  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_three, 5::smallint, 'shift');
   IF (SELECT batting_position FROM public.team_selections
       WHERE room_id = v_room AND user_id = v_first AND player_id = v_player_one) <> 6
      OR (SELECT batting_position FROM public.team_selections
@@ -171,7 +171,7 @@ BEGIN
 
   -- Explicit swap with a newly drafted player, followed by snapshot restoration.
   PERFORM set_config('request.jwt.claim.sub', v_second::text, true);
-  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_four, 5, 'swap');
+  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_four, 5::smallint, 'swap');
   IF (SELECT batting_position FROM public.team_selections
       WHERE room_id = v_room AND user_id = v_second AND player_id = v_player_four) <> 5
      OR (SELECT batting_position FROM public.team_selections
@@ -197,9 +197,9 @@ BEGIN
 
   -- Create a new pick, then change the lineup manually. Undo must reject rather
   -- than silently erase that later user edit.
-  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_three, 5, 'shift');
+  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_three, 5::smallint, 'shift');
   PERFORM set_config('request.jwt.claim.sub', v_second::text, true);
-  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_four, 5, 'swap');
+  PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_four, 5::smallint, 'swap');
   PERFORM public.reorder_batting_order(v_room, jsonb_build_array(
     jsonb_build_object('player_id', v_player_two, 'batting_position', 3),
     jsonb_build_object('player_id', v_player_four, 'batting_position', 7)
@@ -245,13 +245,13 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', v_user_one::text, true);
   v_failed := false;
   BEGIN
-    PERFORM public.select_draft_player_with_position_in_room(v_team_room, v_player_two, 1, 'shift');
+    PERFORM public.select_draft_player_with_position_in_room(v_team_room, v_player_two, 1::smallint, 'shift');
   EXCEPTION WHEN OTHERS THEN v_failed := true;
   END;
   IF NOT v_failed OR (SELECT count(*) FROM public.team_selections WHERE room_id = v_team_room) <> 0 THEN
     RAISE EXCEPTION 'Team-vs-Team selection accepted a player outside the chosen franchise';
   END IF;
-  PERFORM public.select_draft_player_with_position_in_room(v_team_room, v_player_one, 1, 'shift');
+  PERFORM public.select_draft_player_with_position_in_room(v_team_room, v_player_one, 1::smallint, 'shift');
 
   PERFORM set_config('request.jwt.claim.sub', v_user_two::text, true);
   v_failed := false;
@@ -272,7 +272,7 @@ BEGIN
   v_failed := false;
   BEGIN
     PERFORM public.select_draft_player_with_position_in_room(v_room,
-      '10000000-0000-4000-8000-000000000020', 1, 'shift');
+      '10000000-0000-4000-8000-000000000020', 1::smallint, 'shift');
   EXCEPTION WHEN OTHERS THEN v_failed := true;
   END;
   IF NOT v_failed THEN RAISE EXCEPTION 'Nonmember selected in another room'; END IF;
@@ -336,8 +336,8 @@ BEGIN
   SELECT user_id INTO v_second FROM public.room_members WHERE room_id = v_room AND seat = 2;
   PERFORM set_config('request.jwt.claim.sub', v_first::text, true);
   PERFORM public.select_draft_player_with_position_in_room(v_room,
-    '10000000-0000-4000-8000-000000000055', 8, 'shift');
-  PERFORM public.set_impact_batting_position(v_room, 11);
+    '10000000-0000-4000-8000-000000000055', 8::smallint, 'shift');
+  PERFORM public.set_impact_batting_position(v_room, 11::smallint);
   IF (SELECT batting_position FROM public.team_selections
       WHERE room_id = v_room AND user_id = v_first AND selection_type = 'impact') <> 11 THEN
     RAISE EXCEPTION 'Impact Player planned batting position was not stored';
@@ -348,10 +348,10 @@ BEGIN
     RAISE EXCEPTION 'First Impact undo did not restore the Impact phase';
   END IF;
   PERFORM public.select_draft_player_with_position_in_room(v_room,
-    '10000000-0000-4000-8000-000000000055', 8, 'shift');
+    '10000000-0000-4000-8000-000000000055', 8::smallint, 'shift');
   PERFORM set_config('request.jwt.claim.sub', v_second::text, true);
   PERFORM public.select_draft_player_with_position_in_room(v_room,
-    '10000000-0000-4000-8000-000000000056', 9, 'shift');
+    '10000000-0000-4000-8000-000000000056', 9::smallint, 'shift');
   IF (SELECT status FROM public.rooms WHERE id = v_room) <> 'completed'
      OR (SELECT current_turn_user_id FROM public.rooms WHERE id = v_room) IS NOT NULL
      OR (SELECT count(*) FROM public.team_selections WHERE room_id = v_room AND selection_type = 'impact') <> 2 THEN
