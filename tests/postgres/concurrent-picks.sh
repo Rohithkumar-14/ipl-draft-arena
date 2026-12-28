@@ -37,7 +37,7 @@ run_pick() {
   local player_id="$2"
   local status_file="$3"
   if psql -X -v ON_ERROR_STOP=1 -qAt -c \
-    "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '${user_id}', true); SELECT public.select_draft_player_with_position_in_room('20000000-0000-4000-8000-000000000005', '${player_id}', 1, 'shift'); COMMIT;" \
+    "BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '${user_id}', true); SELECT public.select_draft_player_with_position_in_room('20000000-0000-4000-8000-000000000005'::uuid, '${player_id}'::uuid, 1::smallint, 'shift'); COMMIT;" \
     >"${status_file}.log" 2>&1; then
     printf '0' >"$status_file"
   else
