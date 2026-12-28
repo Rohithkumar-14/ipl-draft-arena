@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { validatePlayerEligibilityImport } from '../scripts/validate-player-eligibility.mjs'
 import { countCricsheetIplAppearances } from '../scripts/count-cricsheet-ipl-appearances.mjs'
+import { buildPlayerEligibilityImportSql } from '../scripts/build-player-eligibility-import-sql.mjs'
 
 const player = {
   id: '10000000-0000-4000-8000-000000000001',
@@ -125,4 +126,19 @@ test('rejects Cricsheet records whose official player list is missing a registry
       },
     },
   }], [{ id: player.id, full_name: player.full_name, source_player_id: 'a1b2c3d4' }]), /registry is missing player/)
+})
+
+test('builds roster-bound import SQL without executing it or allowing SQL text injection', () => {
+  const input = [{
+    ...player,
+    full_name: "O'Neil Player",
+    sources: { ...player.sources, nationality: 'https://example.org/player' },
+  }]
+  const roster = [{ ...player, full_name: "O'Neil Player", source_player_id: 'a1b2c3d4' }]
+  const sql = buildPlayerEligibilityImportSql(input, roster, now)
+  assert.match(sql, /BEGIN;/)
+  assert.match(sql, /O''Neil Player/)
+  assert.match(sql, /p\.source_player_id = v\.source_player_id/)
+  assert.match(sql, /v_updated <> 1/)
+  assert.match(sql, /COMMIT;/)
 })
