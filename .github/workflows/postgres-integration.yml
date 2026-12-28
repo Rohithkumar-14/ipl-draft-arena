@@ -1,0 +1,66 @@
+name: PostgreSQL integration tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: ipl_draft_arena_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ipl_draft_arena_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGDATABASE: ipl_draft_arena_test
+      PGUSER: postgres
+      PGPASSWORD: local-test-only
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Create test-only baseline schema
+        run: psql -X -v ON_ERROR_STOP=1 --file=tests/postgres/live-schema-baseline.sql
+
+      - name: Execute the migration on temporary PostgreSQL
+        run: psql -X -v ON_ERROR_STOP=1 --file=supabase/migrations/20261228053200_room_scoped_draft_and_batting_order.sql
+
+      - name: Load temporary test fixtures
+        run: psql -X -v ON_ERROR_STOP=1 --file=tests/postgres/fixtures.sql
+
+      - name: Run SQL integration scenarios
+        run: psql -X -v ON_ERROR_STOP=1 --file=tests/postgres/integration.sql
+
+      - name: Run concurrent draft requests
+        run: bash tests/postgres/concurrent-picks.sh
+
+      - name: Run JavaScript tests
+        run: npm test
+
+      - name: Run production build
+        run: npm run build
