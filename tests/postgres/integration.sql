@@ -36,6 +36,26 @@ BEGIN
     WHERE table_schema = 'public' AND table_name = 'team_selections'
       AND column_name = 'batting_order_before' AND data_type = 'jsonb'
   ) THEN RAISE EXCEPTION 'Migration did not add batting_order_before'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'players'
+      AND column_name = 'ipl_appearances' AND data_type = 'integer'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.triggers
+    WHERE trigger_schema = 'public' AND event_object_table = 'team_selections'
+      AND trigger_name = 'team_selections_verified_eligibility_before_insert'
+  ) THEN RAISE EXCEPTION 'Verified player eligibility migration did not install'; END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc AS p
+    WHERE p.oid = 'public.enforce_verified_player_eligibility()'::regprocedure
+      AND p.prosecdef
+      AND pg_get_userbyid(p.proowner) = 'postgres'
+      AND COALESCE(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']::text[]
+  ) OR has_function_privilege('authenticated', 'public.enforce_verified_player_eligibility()', 'EXECUTE')
+    OR has_function_privilege('anon', 'public.enforce_verified_player_eligibility()', 'EXECUTE')
+    OR has_function_privilege('service_role', 'public.enforce_verified_player_eligibility()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Eligibility trigger function is not safely owned and restricted';
+  END IF;
   IF NOT has_function_privilege('authenticated', 'public.select_draft_player_with_position_in_room(uuid,uuid,smallint,text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.select_draft_player_with_position_in_room(uuid,uuid,smallint,text)', 'EXECUTE')
      OR has_function_privilege('service_role', 'public.select_draft_player_with_position_in_room(uuid,uuid,smallint,text)', 'EXECUTE') THEN
@@ -159,6 +179,87 @@ BEGIN
   IF NOT v_failed OR (SELECT count(*) FROM public.team_selections WHERE room_id = v_room) <> 1 THEN
     RAISE EXCEPTION 'Duplicate player was accepted or modified the room';
   END IF;
+
+  -- Missing or below-threshold facts fail closed before a draft selection is
+  -- inserted. These are synthetic fixtures, not production player claims.
+  PERFORM set_config('request.jwt.claim.sub', v_user_three::text, true);
+  v_failed := false;
+  BEGIN
+    PERFORM public.select_draft_player_with_position_in_room(v_second_room,
+      '10000000-0000-4000-8000-000000000059', 1::smallint, 'shift');
+  EXCEPTION WHEN OTHERS THEN v_failed := true;
+  END;
+  IF NOT v_failed OR EXISTS (SELECT 1 FROM public.team_selections
+      WHERE room_id = v_second_room AND player_id = '10000000-0000-4000-8000-000000000059') THEN
+    RAISE EXCEPTION 'Player below 15 IPL appearances was accepted';
+  END IF;
+  v_failed := false;
+  BEGIN
+    PERFORM public.select_draft_player_with_position_in_room(v_second_room,
+      '10000000-0000-4000-8000-000000000060', 1::smallint, 'shift');
+  EXCEPTION WHEN OTHERS THEN v_failed := true;
+  END;
+  IF NOT v_failed OR EXISTS (SELECT 1 FROM public.team_selections
+      WHERE room_id = v_second_room AND player_id = '10000000-0000-4000-8000-000000000060') THEN
+    RAISE EXCEPTION 'Player with unverified metadata was accepted';
+  END IF;
+
+  -- The fifth overseas player is rejected in regular and Impact phases.
+  PERFORM set_config('request.jwt.claim.sub', v_user_one::text, true);
+  v_failed := false;
+  BEGIN
+    PERFORM public.select_draft_player_with_position_in_room(
+      '20000000-0000-4000-8000-000000000008',
+      '10000000-0000-4000-8000-000000000034', 5::smallint, 'shift'
+    );
+  EXCEPTION WHEN OTHERS THEN v_failed := true;
+  END;
+  IF NOT v_failed OR (SELECT count(*) FROM public.team_selections
+      WHERE room_id = '20000000-0000-4000-8000-000000000008') <> 4 THEN
+    RAISE EXCEPTION 'Fifth overseas regular selection was accepted or mutated the room';
+  END IF;
+  v_failed := false;
+  BEGIN
+    PERFORM public.select_draft_player_with_position_in_room(
+      '20000000-0000-4000-8000-000000000009',
+      '10000000-0000-4000-8000-000000000034', NULL, 'shift'
+    );
+  EXCEPTION WHEN OTHERS THEN v_failed := true;
+  END;
+  IF NOT v_failed OR EXISTS (SELECT 1 FROM public.team_selections
+      WHERE room_id = '20000000-0000-4000-8000-000000000009'
+        AND player_id = '10000000-0000-4000-8000-000000000034') THEN
+    RAISE EXCEPTION 'Fifth overseas Impact Player was accepted';
+  END IF;
+
+  -- The 11th regular selection must complete an XI that includes a verified
+  -- wicketkeeper. Rejection preserves the 10 existing regular picks.
+  v_failed := false;
+  BEGIN
+    PERFORM public.select_draft_player_with_position_in_room(
+      '20000000-0000-4000-8000-000000000010',
+      '10000000-0000-4000-8000-000000000047', 11::smallint, 'shift'
+    );
+  EXCEPTION WHEN OTHERS THEN v_failed := true;
+  END;
+  IF NOT v_failed OR (SELECT count(*) FROM public.team_selections
+      WHERE room_id = '20000000-0000-4000-8000-000000000010'
+        AND selection_type = 'regular') <> 10 THEN
+    RAISE EXCEPTION 'A regular XI without a wicketkeeper was accepted';
+  END IF;
+  PERFORM public.select_draft_player_with_position_in_room(
+    '20000000-0000-4000-8000-000000000010',
+    '10000000-0000-4000-8000-000000000050', 11::smallint, 'shift'
+  );
+  IF (SELECT count(*) FROM public.team_selections
+      WHERE room_id = '20000000-0000-4000-8000-000000000010'
+        AND selection_type = 'regular'
+        AND player_id = '10000000-0000-4000-8000-000000000050') <> 1 THEN
+    RAISE EXCEPTION 'A verified wicketkeeper could not complete the regular XI';
+  END IF;
+
+  -- Restore the main room turn used by the existing full draft scenarios.
+  PERFORM set_config('request.jwt.claim.sub', v_second::text, true);
   PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_two, 5::smallint, 'shift');
   PERFORM set_config('request.jwt.claim.sub', v_first::text, true);
   PERFORM public.select_draft_player_with_position_in_room(v_room, v_player_three, 5::smallint, 'shift');

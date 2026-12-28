@@ -9,6 +9,7 @@ import {
   getSeatMember,
   getSelectionsByOrder,
   getUserRoster,
+  hasVerifiedPlayerEligibility,
   isMyTurn,
   isPlayerEligibleForMember,
   state,
@@ -78,15 +79,21 @@ export function renderPlayerResultsHtml() {
   const isImpact = state.room?.phase === 'impact'
 
   if (!list.length) {
+    const metadataMissing =
+      state.draftUI.filter !== 'all' &&
+      (!state.refData.eligibilityMetadataSupported ||
+        (state.refData.players.length > 0 && !state.refData.players.some(hasVerifiedPlayerEligibility)))
     return `
       <div class="empty-search" role="status">
         <div class="empty-search__icon" aria-hidden="true">⌕</div>
-        <h3>No matching players found</h3>
-        <p>${
+        <h3>${metadataMissing ? 'Verified player data is required' : 'No matching players found'}</h3>
+        <p>${metadataMissing
+          ? 'Player selections are paused until IPL appearances, nationality, overseas status, and wicketkeeper status have verified source records.'
+          : (
           state.draftUI.searchQuery
             ? `No player matches "${esc(state.draftUI.searchQuery)}" under the current filter.`
             : 'All eligible players for this filter have already been drafted.'
-        }</p>
+          )}</p>
         ${
           state.draftUI.searchQuery || state.draftUI.filter !== 'all'
             ? `<button type="button" class="btn btn--ghost btn--sm" data-action="reset-player-search">Clear Search & Filter</button>`
@@ -107,6 +114,8 @@ export function renderPlayerResultsHtml() {
 
       const statusLabel = pickedSel
         ? `${pickedSel.selection_type === 'impact' ? 'IMPACT · ' : ''}${isMine ? 'YOUR PICK' : esc(pickedBy?.display_name || 'PICKED')}`
+        : !hasVerifiedPlayerEligibility(p)
+          ? 'DATA UNVERIFIED'
         : !eligible
           ? `NOT ${esc(me?.franchise_id || 'ELIGIBLE')}`
           : ''

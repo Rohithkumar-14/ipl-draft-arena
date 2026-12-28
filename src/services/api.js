@@ -1,7 +1,9 @@
-import { supabase } from './supabase.js'
+import { hasSupabaseClientConfig, supabase } from './supabase.js'
 import { normalizeSearchText } from '../utils/dom.js'
 
 const REFERENCE_CACHE_TTL_MS = 15 * 60 * 1000
+const CONFIGURATION_ERROR =
+  'Supabase client configuration is missing. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in the hosting environment.'
 
 let referenceCache = null
 let referencePromise = null
@@ -11,6 +13,7 @@ let referencePromise = null
  * Never stores or leaks any service-role credentials.
  */
 export async function ensureSession() {
+  if (!hasSupabaseClientConfig()) throw new Error(CONFIGURATION_ERROR)
   const { data: existing, error: sessionError } = await supabase.auth.getSession()
   if (sessionError) throw new Error(humanizeError(sessionError))
   if (existing?.session?.user) return existing.session
@@ -41,18 +44,23 @@ export function isBattingOrderSupported() {
  * Eliminates repeated DB downloads during live debounced search!
  */
 export async function loadReferenceData(force = false) {
+  if (!hasSupabaseClientConfig()) throw new Error(CONFIGURATION_ERROR)
   if (!force && referenceCache && Date.now() - referenceCache.loadedAt < REFERENCE_CACHE_TTL_MS) {
     return referenceCache
   }
   if (!force && referencePromise) return referencePromise
 
   referencePromise = (async () => {
-    const [franchisesRes, playersRes, relsRes] = await Promise.all([
+    const [franchisesRes, playersRes, metadataRes, relsRes] = await Promise.all([
       supabase.from('franchises').select('id, name, short_name, logo_url').order('name'),
       supabase
         .from('players')
         .select('id, full_name, image_url, role, batting_style, bowling_style')
         .order('full_name', { ascending: true })
+        .range(0, 999),
+      supabase
+        .from('players')
+        .select('id, nationality, ipl_appearances, is_overseas, is_wicketkeeper, eligibility_sources, eligibility_verified_at')
         .range(0, 999),
       supabase
         .from('player_franchises')
@@ -63,6 +71,14 @@ export async function loadReferenceData(force = false) {
     if (franchisesRes.error) throw new Error(humanizeError(franchisesRes.error))
     if (playersRes.error) throw new Error(humanizeError(playersRes.error))
     if (relsRes.error) throw new Error(humanizeError(relsRes.error))
+    const metadataSupported = !metadataRes.error
+    if (
+      metadataRes.error &&
+      !/column .* does not exist|could not find the .* column|schema cache/i.test(metadataRes.error.message || '')
+    ) {
+      throw new Error(humanizeError(metadataRes.error))
+    }
+    const eligibilityById = new Map((metadataRes.data || []).map((row) => [row.id, row]))
 
     const franchises = franchisesRes.data || []
     const franchiseById = Object.fromEntries(franchises.map((f) => [f.id, f]))
@@ -80,6 +96,7 @@ export async function loadReferenceData(force = false) {
     const players = (playersRes.data || []).map((p) => {
       const fids = [...new Set(playerFranchises.get(p.id) || [])].sort()
       const roleStr = p.role ? String(p.role) : null
+      const eligibility = eligibilityById.get(p.id) || {}
       return {
         id: p.id,
         full_name: p.full_name,
@@ -87,13 +104,13 @@ export async function loadReferenceData(force = false) {
         role: roleStr,
         batting_style: p.batting_style || null,
         bowling_style: p.bowling_style || null,
-        is_wicketkeeper:
-          typeof p.is_wicketkeeper === 'boolean'
-            ? p.is_wicketkeeper
-            : roleStr
-              ? /keeper|wk/i.test(roleStr)
-              : null,
-        is_overseas: typeof p.is_overseas === 'boolean' ? p.is_overseas : null,
+        nationality: eligibility.nationality || null,
+        ipl_appearances: Number.isInteger(eligibility.ipl_appearances) ? eligibility.ipl_appearances : null,
+        is_wicketkeeper: typeof eligibility.is_wicketkeeper === 'boolean' ? eligibility.is_wicketkeeper : null,
+        is_overseas: typeof eligibility.is_overseas === 'boolean' ? eligibility.is_overseas : null,
+        eligibility_sources: eligibility.eligibility_sources || null,
+        eligibility_verified_at: eligibility.eligibility_verified_at || null,
+        eligibility_metadata_supported: metadataSupported,
         franchises: fids,
         franchiseSet: new Set(fids),
         searchKey: normalizeSearchText(p.full_name),
@@ -114,6 +131,7 @@ export async function loadReferenceData(force = false) {
       franchiseCounts,
       players,
       playerById,
+      eligibilityMetadataSupported: metadataSupported,
       loadedAt: Date.now(),
     }
     referencePromise = null
@@ -433,6 +451,18 @@ export function humanizeError(error) {
   }
   if (/already been selected|slot is occupied/i.test(msg)) {
     return 'That player has already been drafted in this room.'
+  }
+  if (/eligibility data is not verified/i.test(msg)) {
+    return 'This player’s eligibility details are not verified yet.'
+  }
+  if (/at least 15 IPL appearances/i.test(msg)) {
+    return 'This player does not meet the 15 IPL appearances minimum.'
+  }
+  if (/at most four overseas players/i.test(msg)) {
+    return 'A team can include at most four overseas players, including its Impact Player.'
+  }
+  if (/must include at least one wicketkeeper/i.test(msg)) {
+    return 'Your regular XI needs a wicketkeeper before it can be completed.'
   }
   if (/undo only your latest pick/i.test(msg)) {
     return 'You can only undo your own latest pick before your opponent selects.'

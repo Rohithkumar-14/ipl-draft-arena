@@ -7,6 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test",
+    "validate:player-eligibility": "node scripts/validate-player-eligibility.mjs",
+    "count:cricsheet-appearances": "node scripts/count-cricsheet-ipl-appearances.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {

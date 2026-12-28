@@ -131,12 +131,18 @@ function attachRealtime(roomId) {
   detachRealtime()
   subscribedRoomId = roomId
   state.realtimeStatus = 'connecting'
+  let subscriptionEstablished = false
+  let wasSubscribed = false
 
   unsubscribeRealtime = subscribeToRoom(roomId, {
     onChange: () => {
       debouncedRefreshRoom()
     },
     onStatus: (status) => {
+      if (subscribedRoomId !== roomId) return
+      const resyncAfterReconnect = status === 'SUBSCRIBED' && subscriptionEstablished && !wasSubscribed
+      if (status === 'SUBSCRIBED') subscriptionEstablished = true
+      wasSubscribed = status === 'SUBSCRIBED'
       state.realtimeStatus = status
       // Update live pill cleanly without disrupting typing/forms
       document.querySelectorAll('.sync-pill').forEach((pill) => {
@@ -144,6 +150,7 @@ function attachRealtime(roomId) {
         pill.classList.toggle('sync-pill--live', isLive)
         pill.classList.toggle('sync-pill--connecting', !isLive)
       })
+      if (resyncAfterReconnect) debouncedRefreshRoom()
     },
   })
 }

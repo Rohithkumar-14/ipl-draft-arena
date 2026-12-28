@@ -89,10 +89,11 @@ export function renderPlayerAvatar(player, { size = 44, className = '', accentCo
           height="${size}"
           loading="lazy"
           decoding="async"
+          referrerpolicy="no-referrer"
           class="player-avatar__img"
           data-fallback-img
         />
-        <span class="player-avatar__fallback-wrap" hidden>${fallback}</span>
+        <span class="player-avatar__fallback-wrap">${fallback}</span>
       </span>
     `
   }

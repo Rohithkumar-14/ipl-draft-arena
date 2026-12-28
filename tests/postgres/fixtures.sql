@@ -20,6 +20,25 @@ SELECT
   CASE WHEN g % 5 = 0 THEN 'Wicketkeeper' ELSE 'Batter' END
 FROM generate_series(1, 60) AS g;
 
+-- Explicitly synthetic metadata for disposable integration fixtures. Player 59
+-- is below the eligibility threshold; player 60 stays unverified to exercise
+-- the fail-closed path. These values are never production player data.
+UPDATE public.players AS p
+SET nationality = 'Test nationality',
+    ipl_appearances = CASE WHEN p.canonical_name = 'test_player_59' THEN 14 ELSE 25 END,
+    is_overseas = p.canonical_name IN (
+      'test_player_30', 'test_player_31', 'test_player_32', 'test_player_33', 'test_player_34'
+    ),
+    is_wicketkeeper = p.canonical_name ~ 'test_player_(05|10|15|20|25|35|40|45|50|55)$',
+    eligibility_sources = jsonb_build_object(
+      'nationality', 'https://test.invalid/fixtures/nationality',
+      'ipl_appearances', 'https://test.invalid/fixtures/appearances',
+      'is_overseas', 'https://test.invalid/fixtures/overseas',
+      'is_wicketkeeper', 'https://test.invalid/fixtures/wicketkeeper'
+    ),
+    eligibility_verified_at = now()
+WHERE p.canonical_name <> 'test_player_60';
+
 INSERT INTO public.player_franchises(player_id, franchise_id)
 VALUES
   ('10000000-0000-4000-8000-000000000001', 'CSK'),
@@ -33,7 +52,10 @@ VALUES
   ('20000000-0000-4000-8000-000000000004', 'JOIN04', 'team_vs_team', 'waiting', '00000000-0000-4000-8000-000000000001', NULL),
   ('20000000-0000-4000-8000-000000000005', 'RACE05', 'all_teams', 'drafting', '00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000003'),
   ('20000000-0000-4000-8000-000000000006', 'UNDO06', 'all_teams', 'drafting', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001'),
-  ('20000000-0000-4000-8000-000000000007', 'UNDO07', 'all_teams', 'drafting', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001');
+  ('20000000-0000-4000-8000-000000000007', 'UNDO07', 'all_teams', 'drafting', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001'),
+  ('20000000-0000-4000-8000-000000000008', 'OVER08', 'all_teams', 'drafting', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001'),
+  ('20000000-0000-4000-8000-000000000009', 'IMPO09', 'all_teams', 'drafting', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001'),
+  ('20000000-0000-4000-8000-000000000010', 'KEEP10', 'all_teams', 'drafting', '00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001');
 
 INSERT INTO public.room_members(room_id, user_id, seat, display_name, franchise_id)
 VALUES
@@ -49,7 +71,28 @@ VALUES
   ('20000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000001', 1, 'One', NULL),
   ('20000000-0000-4000-8000-000000000006', '00000000-0000-4000-8000-000000000002', 2, 'Two', NULL),
   ('20000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000001', 1, 'One', NULL),
-  ('20000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000002', 2, 'Two', NULL);
+  ('20000000-0000-4000-8000-000000000007', '00000000-0000-4000-8000-000000000002', 2, 'Two', NULL),
+  ('20000000-0000-4000-8000-000000000008', '00000000-0000-4000-8000-000000000001', 1, 'One', NULL),
+  ('20000000-0000-4000-8000-000000000008', '00000000-0000-4000-8000-000000000002', 2, 'Two', NULL),
+  ('20000000-0000-4000-8000-000000000009', '00000000-0000-4000-8000-000000000001', 1, 'One', NULL),
+  ('20000000-0000-4000-8000-000000000009', '00000000-0000-4000-8000-000000000002', 2, 'Two', NULL),
+  ('20000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001', 1, 'One', NULL),
+  ('20000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000002', 2, 'Two', NULL);
+
+INSERT INTO public.team_selections(room_id, user_id, player_id, selection_type, pick_number)
+SELECT '20000000-0000-4000-8000-000000000008', '00000000-0000-4000-8000-000000000001',
+  ('10000000-0000-4000-8000-' || lpad((g + 29)::text, 12, '0'))::uuid, 'regular', g::smallint
+FROM generate_series(1, 4) AS g;
+INSERT INTO public.team_selections(room_id, user_id, player_id, selection_type, pick_number)
+SELECT '20000000-0000-4000-8000-000000000009', '00000000-0000-4000-8000-000000000001',
+  ('10000000-0000-4000-8000-' || lpad((g + 29)::text, 12, '0'))::uuid, 'regular', g::smallint
+FROM generate_series(1, 4) AS g;
+UPDATE public.rooms SET phase = 'impact'
+WHERE id = '20000000-0000-4000-8000-000000000009';
+INSERT INTO public.team_selections(room_id, user_id, player_id, selection_type, pick_number)
+SELECT '20000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001',
+  ('10000000-0000-4000-8000-' || lpad(g::text, 12, '0'))::uuid, 'regular', row_number() OVER (ORDER BY g)::smallint
+FROM unnest(ARRAY[36, 37, 38, 39, 41, 42, 43, 44, 46, 48]) AS g;
 
 -- Seed the pre-transition state and its 22nd pick so both seat combinations
 -- exercise the real undo validator with a legacy selection lacking snapshots.

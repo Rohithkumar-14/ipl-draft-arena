@@ -494,6 +494,7 @@ a[aria-disabled='true'] {
 
 /* Shared Franchise Shield & Player Avatar */
 .franchise-shield {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -508,6 +509,22 @@ a[aria-disabled='true'] {
   display: block;
 }
 
+.franchise-shield__img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.franchise-shield__img[hidden],
+.player-avatar__img[hidden] {
+  display: none;
+}
+
+.franchise-shield__fallback {
+  position: absolute;
+  inset: 0;
+}
+
 .player-avatar {
   position: relative;
   display: inline-flex;
@@ -520,6 +537,9 @@ a[aria-disabled='true'] {
 }
 
 .player-avatar__img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   object-fit: cover;

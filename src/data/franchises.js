@@ -150,8 +150,8 @@ export function renderFranchiseShield(franchise, { size = 44, className = '' } =
   if (logoUrl) {
     return `
       <span class="franchise-shield ${esc(className)}" style="width:${size}px;height:${size}px" data-franchise="${esc(id)}">
-        <img src="${esc(logoUrl)}" alt="${esc(franchise?.name || short)} logo" width="${size}" height="${size}" class="franchise-shield__img" data-fallback-img />
-        <span class="franchise-shield__fallback" hidden>${svgMarkup}</span>
+        <img src="${esc(logoUrl)}" alt="${esc(franchise?.name || short)} logo" width="${size}" height="${size}" loading="lazy" decoding="async" referrerpolicy="no-referrer" class="franchise-shield__img" data-fallback-img />
+        <span class="franchise-shield__fallback">${svgMarkup}</span>
       </span>
     `
   }

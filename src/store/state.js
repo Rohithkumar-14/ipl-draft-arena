@@ -198,8 +198,28 @@ export function resolveViewForRoom(room) {
  * Checks if a player is eligible for a given member based on room mode and
  * historical franchise appearances (player_franchises).
  */
+export function hasVerifiedPlayerEligibility(player) {
+  if (!player) return false
+  const sources = player.eligibility_sources
+  const sourceKeys = ['nationality', 'ipl_appearances', 'is_overseas', 'is_wicketkeeper']
+  return Boolean(
+    player.eligibility_metadata_supported &&
+      typeof player.nationality === 'string' &&
+      player.nationality.trim() &&
+      Number.isInteger(player.ipl_appearances) &&
+      player.ipl_appearances >= 15 &&
+      typeof player.is_overseas === 'boolean' &&
+      typeof player.is_wicketkeeper === 'boolean' &&
+      player.eligibility_verified_at &&
+      sources &&
+      typeof sources === 'object' &&
+      sourceKeys.every((key) => typeof sources[key] === 'string' && sources[key].trim())
+  )
+}
+
 export function isPlayerEligibleForMember(player, member) {
   if (!player || !state.room) return false
+  if (!hasVerifiedPlayerEligibility(player)) return false
   if (state.room.mode === 'all_teams') return true
   if (!member?.franchise_id) return false
   return player.franchiseSet.has(member.franchise_id)

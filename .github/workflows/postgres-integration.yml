@@ -50,6 +50,9 @@ jobs:
       - name: Execute the migration on temporary PostgreSQL
         run: psql -X -v ON_ERROR_STOP=1 --file=supabase/migrations/20261228053200_room_scoped_draft_and_batting_order.sql
 
+      - name: Apply verified player eligibility rules on temporary PostgreSQL
+        run: psql -X -v ON_ERROR_STOP=1 --file=supabase/migrations/20261228053201_verified_player_eligibility_rules.sql
+
       - name: Load temporary test fixtures
         run: psql -X -v ON_ERROR_STOP=1 --file=tests/postgres/fixtures.sql
 
