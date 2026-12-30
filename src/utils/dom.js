@@ -105,6 +105,14 @@ export function renderPlayerAvatar(player, { size = 44, className = '', accentCo
   `
 }
 
+/** Show nationality class only when the stored classification is verified. */
+export function renderNationalityIndicator(player) {
+  if (player?.overseas_classification_status !== 'verified' || typeof player.is_overseas !== 'boolean') return ''
+  const label = player.is_overseas ? 'Overseas' : 'Domestic'
+  const flag = player.is_overseas ? '✈️' : '🇮🇳'
+  return `<span class="nationality-indicator" role="img" aria-label="${label}" title="${label}">${flag}</span>`
+}
+
 /**
  * Installs a single delegated error listener so broken image_url / logo_url
  * resources gracefully swap to their built-in fallback elements.

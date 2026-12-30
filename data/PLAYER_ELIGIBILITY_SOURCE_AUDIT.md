@@ -1,45 +1,59 @@
 # Player eligibility evidence audit
 
-## Scope and result
+## Current status
 
-The evidence file contains one row for each existing player in player-roster.expected.json. It retains the existing UUID, display name, Cricsheet ID, and Cricsheet appearance count. It does not alter roster or franchise data.
+The manifest contains one row for each existing player and retains the UUID, exact display name, Cricsheet ID, and appearance count. This research does not modify the player roster or franchise relationships. `scripts/export-player-eligibility-import.mjs` converts the validated evidence into the roster-bound import JSON; the SQL builder produces text only.
 
 | Field | Verified | Pending |
 | --- | ---: | ---: |
 | IPL appearances | 389 | 0 |
-| Cricket nationality | 389 | 0 |
+| Nationality | 389 | 0 |
+| Arena overseas classification | 389 | 0 |
 | Wicketkeeper role | 389 | 0 |
-| Explicit IPL overseas classification | 0 | 389 |
+| Latest IPL season actually played | 16 | 373 |
 
-Per-player sources, evidence notes, confidence labels, and identity crosswalks are in player-eligibility-evidence.json. Pending values are null, never false. The evidence file is not an import file and is not accepted by the existing SQL generator.
+The classification counts are the Arena rule (India => Domestic; every other recognized nationality => Overseas), not a claim about IPL registration status. Counts are 226 Domestic and 163 Overseas. The import validator reports the manifest import-ready: all required facts are verified, while latest played-season metadata remains pending for 373 players and is optional.
 
-## Evidence method
+## Sources and evidence limits
 
-- **Appearance count:** counted from 1,243 Cricsheet IPL JSON match files by exact Cricsheet person ID. Cricsheet lists participants by match, which supports an appearance count but does not decide nationality or role. The data is ODC-BY; see [Cricsheet licensing](https://cricsheet.org/licensing/).
-- **Nationality:** use the country value from an ESPNcricinfo-derived player metadata snapshot whose records carry Cricsheet and ESPN IDs. The cricketdata documentation describes ESPNcricinfo as a primary source and its player data as including country and playing-style information. Identity is matched by the stable Cricsheet ID, not by a name-only search. These values have medium confidence because the metadata dump is a third-party copy and its specific data licence is not stated. Its source and limitation are recorded per field; it should be checked against an individual profile before any database import.
-- **Roles:** use the ESPNcricinfo-derived playing_role value, then cross-check overlapping records against the CC BY 4.0 iplt20players.com dataset. Where those sources disagree, use direct official or franchise evidence when available. Wicketkeeper true means an explicit wicketkeeper or wicketkeeper-batter role; false means the reviewed profile or official role is another named role. This follows the requested role definition and does not require a recorded stumping.
-- **Roster cross-check:** the iplt20players.com version 1 player dataset includes Cricsheet IDs and ESPN IDs, but covers 621 players from its documented 2018–2027 auction and contract data and does not independently cover every historical roster record. It is licensed CC BY 4.0 and must be credited to iplt20players.com. The checked-in snapshot is research-snapshots/iplt20players-players-v1.csv.
-- **Overseas:** no roster-complete set of explicit historical IPL overseas labels was located. Nationality was not used as a proxy. The official auction index and available squad records are edition-specific, so every row stays pending until a player-specific IPL classification record is linked.
+- **Appearances:** counted from 1,243 Cricsheet IPL JSON match files by exact Cricsheet person ID. Cricsheet licensing is [ODC-BY](https://cricsheet.org/licensing/).
+- **Nationality:** exact Cricsheet-ID-linked ESPNcricinfo-derived metadata records a country of representation and maps to an ESPN ID. The raw metadata URL is retained per record. Its specific dataset license is not stated, so these values have medium confidence and need source-use review before external import.
+- **Wicketkeeper role:** uses the ESPNcricinfo-derived `playing_role`, with cross-checks against the CC BY 4.0 iplt20players dataset and direct official/franchise sources where records conflict. A positive value requires an explicit wicketkeeper or wicketkeeper-batter role; occasional keeping alone is insufficient.
+- **Identity crosswalk:** `data/research-snapshots/iplt20players-players-v1.csv` is CC BY 4.0; attribute iplt20players.com. The source dataset is not complete for every historical roster player, so exact Cricsheet IDs remain the stable key.
+- **Supplied bulk TSV:** 809 rows, no header, publisher, original URL, or license. The provided country column is retained and matched as research input, not called official or licensed. A single A Chandila row agrees with the official [IPL stats page](https://www.iplt20.com/players/a06eb57c-99b2-4962-91c0-00d49165161d/ajit-chandila-24819/stats) on career matches, runs, wickets, franchise, and seasons; this does not establish whole-file provenance or reliability.
+- **Latest played season:** official IPLT20 player Stats pages support 16 players in 2026. A squad marker alone is not participation evidence. The bulk TSV's season ranges are candidate leads only.
 
-For an all-time XI, a defensible policy is to store each player's overseas classification from the latest IPL season in which they appeared, along with that season and an official auction/squad source. This makes the game rule season-aware and explainable. It can differ from a player's status in an earlier IPL season, so the product should disclose this rule; any player whose latest-season classification cannot be sourced must remain unavailable until reviewed. The current boolean-only migration does not store the reference season, so that schema detail needs review before this policy is adopted.
+## Bulk nationality matching
 
-The cricketdata package is GPL-3, but that license applies to the package code; its README says to respect ESPNcricinfo and Cricsheet terms. The ESPN metadata CSV used for research is not copied into this repository because its data-specific reuse licence was not established.
+`npm run research:overseas` regenerates `data/overseas-classification-research-index.json`. It normalizes exact names and aliases from the Cricsheet-ID crosswalk and preserves all roster IDs.
 
-## Cross-source conflicts
+| Supplied dataset match | Roster records |
+| --- | ---: |
+| Exact unique row | 287 |
+| Ambiguous duplicate rows (Harmeet Singh) | 1 |
+| Unmatched | 101 |
 
-1. **RV Uthappa — wicketkeeper role (resolved):** the ESPN-derived role says Batter and the open IPL dataset says Wicketkeeper. An official IPL article describes him as a wicketkeeper-batsman, so the evidence value is true.
-2. **KL Rahul — wicketkeeper role (resolved):** the ESPN-derived role says Opening Batter while the open IPL dataset and official 2025 IPL auction list identify Wicketkeeper. The evidence value is true.
-3. **D Ferreira — wicketkeeper role (resolved):** the ESPN-derived role says Allrounder while the open IPL dataset and Delhi Capitals profile identify Wicketkeeper. The evidence value is true.
-4. **D Wiese — nationality (resolved by convention):** sources reflect both South Africa (earlier international career) and Namibia (later career). This manifest defines nationality as the most recent senior international team represented. Cricbuzz reports Wiese retired after his final Namibia match in June 2024, and ICC career history describes both periods. The value is Namibia with high confidence under that stated convention. IPL overseas status remains a separate, unresolved fact and is not inferred from nationality.
+The candidate season distribution for the 287 exact unique rows is: 2010: 2; 2011: 6; 2012: 6; 2013: 8; 2014: 1; 2015: 1; 2016: 1; 2017: 4; 2018: 10; 2019: 13; 2020: 6; 2021: 16; 2022: 15; 2023: 15; 2024: 22; 2025: 31; 2026: 130. These are not verified latest seasons.
 
-## Licensing and provenance
+Two supplied country labels conflict with profile evidence and are documented in the manifest. Azhar Mahmood's source row says England; his [official IPL profile](https://www.iplt20.com/players/fe53dc47-11b2-4a14-9d30-c7a2b54a82bd/azhar-mahmood-sagar-12327/stats) says Pakistan. Sunny Sohal's row says India; his [official IPL profile](https://www.iplt20.com/players/a52962b5-c2ff-4c09-9f31-527e391d9d95/sunny-sohal-17700/stats) says United States of America, corroborated by [USA Cricket](https://usacricket.org/wp-content/uploads/2025/02/List-of-USA-National-Players-Male.pdf) and [Windies Cricket](https://www.windiescricket.com/players/sunny-sohal-4967/). Both are resolved to the profile nationality. Harmeet's duplicate rows remain unselected. Unmatched and ambiguous supplied rows use existing exact-ID nationality evidence; no dataset country is guessed for them.
 
-- The iplt20players-players-v1.csv snapshot is credited to [iplt20players.com](https://iplt20players.com/data), version 1, CC BY 4.0. Its publisher describes Cricbuzz profiles and official IPL retention, trade, and auction lists among its inputs, and states it is independent and not affiliated with IPL/BCCI.
-- Cricsheet counts retain ODC-BY attribution.
-- ESPN-derived metadata is only cited for research, not bundled as a full source dump. Its dataset-specific licence remains unverified, and its medium-confidence fields should be reviewed against direct ESPNcricinfo profiles before import.
+## Season-wise source reuse
 
-## Remaining work before an import
+The source index in `scripts/build-overseas-research-index.mjs` records official 2023 and 2025 retention lists and the official 2026 Playing Squad PDF. The 2023 [retention list](https://www.iplt20.com/cms/files/jot2qw8s50z1/3qiOMHGiwvZafPGzG2Fi8F/5b4eaa6122db6e61423653a2bf97a4db/TATA_IPL_2023-Playing_Retention_List-15.11.pdf) and 2025 [retained players list](https://documents.iplt20.com/smart-images/1730381551643_IPL-2025-Retained-Players.pdf) are partial. The 2026 [Playing Squad PDF](https://www.iplt20.com/cms/files/jot2qw8s50z1/1LXGg547XOLG4WJIDs5zXj/522255a812aba04723a2557714749115/TATA_IPL_2026_-_Playing_Squad_-_15.11.2025.pdf) defines `*` as overseas registration. Squad listing is not proof of playing and registration markers do not override the Arena nationality policy.
 
-1. Establish a season-aware, player-specific source for all 389 IPL overseas classifications.
-2. Review medium-confidence ESPN-derived nationality and role values against individual ESPNcricinfo, Cricbuzz, or official pages before importing them.
-3. Generate SQL only after all required fields pass the existing roster-bound importer validation. No SQL has been generated or executed for this evidence set.
+A Raghuvanshi is a documented policy discrepancy: the official 2026 squad marker says overseas IPL registration, while the accepted nationality evidence says India. The Arena rule therefore yields Domestic; his latest-season participation evidence is stored separately.
+
+## Other resolved conflicts
+
+- RV Uthappa: official IPL article supports wicketkeeper-batter role over an ESPN-derived Batter label.
+- KL Rahul: official auction list supports wicketkeeper role over an ESPN-derived Opening Batter label.
+- D Ferreira: Delhi Capitals profile supports wicketkeeper role over an ESPN-derived Allrounder label.
+- D Wiese: sources reflect South Africa and later Namibia representation. The manifest uses the documented latest senior international representation convention (Namibia), supported by ICC and retirement reporting. This convention informs nationality, then the Arena policy applies.
+
+## Backend and import
+
+The evidence validator checks identity, appearance snapshots, source shape, normalized country values, policy consistency, and optional latest-season evidence. The import validator requires verified classification evidence, all required fact sources, exact roster identity, and valid values. Latest-season metadata is optional. The validated import JSON and generated SQL are local artifacts only; neither connects to Supabase.
+
+The season-aware migration's draft gate requires verified classification provenance, a minimum of 15 IPL appearances, and a verified wicketkeeper in the regular XI. Latest-season evidence is optional. The draft RPCs enforce selection constraints server side. Tests cover the overseas cap including Impact Player, regular-XI wicketkeeper, franchise constraints, duplicate picks, batting order, turn and undo behavior. No migration or import has been applied to production.
+
+Player images remain separate. `data/IMAGE_ASSET_PLAN.md` approves no photo or franchise-logo URLs; initials avatars and original shield fallbacks remain the plan until asset-level rights and attribution are recorded.

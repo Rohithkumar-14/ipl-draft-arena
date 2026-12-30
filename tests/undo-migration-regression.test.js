@@ -87,12 +87,23 @@ test('a post-pick manual batting-order edit blocks undo instead of being overwri
 })
 
 test('SQL stores before/after snapshots and checks the phase-specific 22nd-pick turn', () => {
-  assert.match(migration, /ADD COLUMN IF NOT EXISTS batting_order_before jsonb/)
-  assert.match(migration, /ADD COLUMN IF NOT EXISTS batting_order_after jsonb/)
+  assert.match(migration, /Room migration preflight failed; batting-order objects already exist/)
+  assert.match(migration, /ADD COLUMN batting_order_before jsonb/)
+  assert.match(migration, /ADD COLUMN batting_order_after jsonb/)
   assert.match(migration, /SET batting_order_after = v_batting_order_after/)
   assert.match(migration, /v_room\.phase = 'impact' AND v_last\.selection_type = 'regular'/)
   assert.match(migration, /v_room\.phase = 'impact' AND v_last\.selection_type = 'impact'/)
   assert.match(migration, /Your batting order changed after this pick; undo was stopped to preserve your manual edits/)
+})
+
+test('migration validates expected schema, deterministically backfills existing orders, and reconciles full rooms', () => {
+  assert.match(migration, /Room migration preflight failed; required live columns are missing/)
+  assert.match(migration, /ORDER BY s\.pick_number, s\.pick_order, s\.id/)
+  assert.match(migration, /SET batting_position = ranked\.batting_position/)
+  assert.match(migration, /SET status = 'completed', phase = 'completed', current_turn_user_id = NULL/)
+  assert.match(migration, /AND \(SELECT count\(\*\) FROM public\.team_selections AS s WHERE s\.room_id = r\.id AND s\.selection_type = 'impact'\) = 2/)
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.join_draft_room\(text, text, text\) TO authenticated/)
+  assert.match(migration, /FROM PUBLIC, anon, authenticated, service_role/)
 })
 
 test('toss RPC rejects a NULL choice before locking or updating the room', () => {

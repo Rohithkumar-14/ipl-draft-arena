@@ -4,12 +4,48 @@
 
 BEGIN;
 
+DO $preflight$
+DECLARE
+  v_missing text[] := ARRAY[]::text[];
+BEGIN
+  IF pg_catalog.to_regclass('public.players') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'public.players'); END IF;
+  IF pg_catalog.to_regclass('public.team_selections') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'public.team_selections'); END IF;
+  IF pg_catalog.to_regprocedure('public.select_draft_player_with_position_in_room(uuid,uuid,smallint,text)') IS NULL THEN
+    v_missing := pg_catalog.array_append(v_missing, 'RPC public.select_draft_player_with_position_in_room(uuid,uuid,smallint,text)');
+  END IF;
+  IF pg_catalog.cardinality(v_missing) > 0 THEN
+    RAISE EXCEPTION 'Eligibility migration preflight failed; apply the room migration first or restore expected objects: %', pg_catalog.array_to_string(v_missing, ', ');
+  END IF;
+  IF NOT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_attribute
+       WHERE attrelid = 'public.team_selections'::regclass
+         AND attname = 'batting_position' AND atttypid = 'smallint'::regtype
+         AND attnum > 0 AND NOT attisdropped
+     ) THEN
+    RAISE EXCEPTION 'Eligibility migration preflight failed; team_selections.batting_position smallint is missing. Apply 20261228053200 first.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute
+    WHERE attrelid = 'public.players'::regclass
+      AND attname = ANY (ARRAY['nationality','ipl_appearances','is_overseas','is_wicketkeeper','eligibility_sources','eligibility_confidence','eligibility_verified_at'])
+      AND attnum > 0 AND NOT attisdropped
+  ) OR EXISTS (
+    SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conrelid = 'public.players'::regclass
+      AND conname IN ('players_ipl_appearances_nonnegative_check','players_eligibility_metadata_complete_check')
+  ) THEN
+    RAISE EXCEPTION 'Eligibility migration preflight failed; player eligibility objects already exist. Inspect possible partial or manual application before retrying.';
+  END IF;
+END;
+$preflight$;
+
 ALTER TABLE public.players
   ADD COLUMN nationality text,
   ADD COLUMN ipl_appearances integer,
   ADD COLUMN is_overseas boolean,
   ADD COLUMN is_wicketkeeper boolean,
   ADD COLUMN eligibility_sources jsonb NOT NULL DEFAULT '{}'::jsonb,
+  ADD COLUMN eligibility_confidence jsonb NOT NULL DEFAULT '{}'::jsonb,
   ADD COLUMN eligibility_verified_at timestamptz;
 
 ALTER TABLE public.players
@@ -23,6 +59,7 @@ ALTER TABLE public.players
         AND is_overseas IS NULL
         AND is_wicketkeeper IS NULL
         AND eligibility_sources = '{}'::jsonb
+        AND eligibility_confidence = '{}'::jsonb
         AND eligibility_verified_at IS NULL
       )
       OR
@@ -33,10 +70,15 @@ ALTER TABLE public.players
         AND is_wicketkeeper IS NOT NULL
         AND eligibility_verified_at IS NOT NULL
         AND pg_catalog.jsonb_typeof(eligibility_sources) = 'object'
+        AND pg_catalog.jsonb_typeof(eligibility_confidence) = 'object'
         AND NULLIF(pg_catalog.btrim(eligibility_sources->>'nationality'), '') IS NOT NULL
         AND NULLIF(pg_catalog.btrim(eligibility_sources->>'ipl_appearances'), '') IS NOT NULL
         AND NULLIF(pg_catalog.btrim(eligibility_sources->>'is_overseas'), '') IS NOT NULL
         AND NULLIF(pg_catalog.btrim(eligibility_sources->>'is_wicketkeeper'), '') IS NOT NULL
+        AND COALESCE(eligibility_confidence->>'nationality', '') IN ('high', 'medium', 'low')
+        AND COALESCE(eligibility_confidence->>'ipl_appearances', '') IN ('high', 'medium', 'low')
+        AND COALESCE(eligibility_confidence->>'is_overseas', '') IN ('high', 'medium', 'low')
+        AND COALESCE(eligibility_confidence->>'is_wicketkeeper', '') IN ('high', 'medium', 'low')
       )
     );
 
@@ -67,7 +109,11 @@ BEGIN
      OR NULLIF(pg_catalog.btrim(v_player.eligibility_sources->>'nationality'), '') IS NULL
      OR NULLIF(pg_catalog.btrim(v_player.eligibility_sources->>'ipl_appearances'), '') IS NULL
      OR NULLIF(pg_catalog.btrim(v_player.eligibility_sources->>'is_overseas'), '') IS NULL
-     OR NULLIF(pg_catalog.btrim(v_player.eligibility_sources->>'is_wicketkeeper'), '') IS NULL THEN
+     OR NULLIF(pg_catalog.btrim(v_player.eligibility_sources->>'is_wicketkeeper'), '') IS NULL
+     OR COALESCE(v_player.eligibility_confidence->>'nationality', '') NOT IN ('high', 'medium', 'low')
+     OR COALESCE(v_player.eligibility_confidence->>'ipl_appearances', '') NOT IN ('high', 'medium', 'low')
+     OR COALESCE(v_player.eligibility_confidence->>'is_overseas', '') NOT IN ('high', 'medium', 'low')
+     OR COALESCE(v_player.eligibility_confidence->>'is_wicketkeeper', '') NOT IN ('high', 'medium', 'low') THEN
     RAISE EXCEPTION 'Player eligibility data is not verified yet';
   END IF;
   IF v_player.ipl_appearances < 15 THEN

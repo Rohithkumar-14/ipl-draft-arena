@@ -6,6 +6,9 @@ const sourcedPlayer = {
   nationality: 'Example nationality',
   ipl_appearances: 15,
   is_overseas: false,
+  overseas_classification_status: 'verified',
+  overseas_classification_source_url: 'https://example.org/overseas',
+  overseas_classification_evidence: 'Official IPL record confirms domestic registration.',
   is_wicketkeeper: true,
   eligibility_verified_at: '2026-12-20T00:00:00.000Z',
   eligibility_metadata_supported: true,
@@ -17,10 +20,12 @@ const sourcedPlayer = {
   },
 }
 
-test('verified eligibility needs all facts and source records', () => {
+test('verified eligibility needs required facts and sources but not optional latest-season metadata', () => {
   assert.equal(hasVerifiedPlayerEligibility(sourcedPlayer), true)
   assert.equal(hasVerifiedPlayerEligibility({ ...sourcedPlayer, ipl_appearances: 14 }), false)
   assert.equal(hasVerifiedPlayerEligibility({ ...sourcedPlayer, is_overseas: null }), false)
+  assert.equal(hasVerifiedPlayerEligibility({ ...sourcedPlayer, is_overseas_season: null }), true)
+  assert.equal(hasVerifiedPlayerEligibility({ ...sourcedPlayer, overseas_classification_status: 'conflict' }), false)
   assert.equal(hasVerifiedPlayerEligibility({ ...sourcedPlayer, eligibility_sources: {} }), false)
   assert.equal(hasVerifiedPlayerEligibility({ ...sourcedPlayer, eligibility_metadata_supported: false }), false)
 })

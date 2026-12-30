@@ -1,9 +1,12 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { classifyNationality, normalizeNationality } from './nationality-policy.mjs'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const REQUIRED_FACTS = ['nationality', 'ipl_appearances', 'is_overseas', 'is_wicketkeeper']
+const CONFIDENCE_VALUES = new Set(['high', 'medium', 'low'])
+const FIRST_IPL_SEASON = 2008
 
 function validateSourceUrl(value, field, index) {
   let url
@@ -47,14 +50,72 @@ export function validatePlayerEligibilityImport(records, expectedRoster, now = n
     if (ids.has(id.toLowerCase())) throw new Error(`Duplicate player id: ${id}`)
     ids.add(id.toLowerCase())
 
-    const nationality = String(record.nationality || '').trim()
-    if (!nationality) throw new Error(`Record ${index + 1}: nationality is required.`)
+    const rawNationality = String(record.nationality || '').trim()
+    if (!rawNationality) throw new Error(`Record ${index + 1}: nationality is required.`)
+    const nationality = normalizeNationality(rawNationality)
+    if (!nationality || classifyNationality(nationality) === null) {
+      throw new Error(`Record ${index + 1}: nationality must be recognized by the Arena policy.`)
+    }
     if (!Number.isInteger(record.ipl_appearances) || record.ipl_appearances < 0) {
       throw new Error(`Record ${index + 1}: ipl_appearances must be a non-negative integer.`)
     }
     if (typeof record.is_overseas !== 'boolean') {
       throw new Error(`Record ${index + 1}: is_overseas must be true or false.`)
     }
+    if (record.is_overseas !== classifyNationality(nationality)) {
+      throw new Error(`Record ${index + 1}: is_overseas conflicts with the Arena nationality policy for ${normalizeNationality(nationality)}.`)
+    }
+    const classification = record.overseas_classification
+    if (!classification || typeof classification !== 'object' || Array.isArray(classification)) {
+      throw new Error(`Record ${index + 1}: overseas_classification is required.`)
+    }
+    if (classification.status !== 'verified') {
+      throw new Error(`Record ${index + 1}: overseas classification must be verified; pending or conflicting evidence cannot be imported.`)
+    }
+    const hasSeasonMetadata = classification.latest_ipl_season != null
+      || classification.latest_ipl_season_source_url != null
+      || classification.latest_ipl_season_evidence != null
+    let seasonSourceUrl = null
+    if (hasSeasonMetadata) {
+      if (!Number.isInteger(classification.latest_ipl_season)
+        || classification.latest_ipl_season < FIRST_IPL_SEASON
+        || classification.latest_ipl_season > now.getUTCFullYear()) {
+        throw new Error(`Record ${index + 1}: optional latest_ipl_season must be a valid IPL season no later than the current year.`)
+      }
+      seasonSourceUrl = validateSourceUrl(
+        classification.latest_ipl_season_source_url,
+        'overseas_classification.latest_ipl_season_source_url',
+        index
+      )
+      if (typeof classification.latest_ipl_season_evidence !== 'string' || !classification.latest_ipl_season_evidence.trim()) {
+        throw new Error(`Record ${index + 1}: optional latest IPL season needs evidence that its season is the latest season played.`)
+      }
+    }
+    if (typeof classification.is_overseas !== 'boolean') {
+      throw new Error(`Record ${index + 1}: overseas_classification.is_overseas must be true or false.`)
+    }
+    if (classification.is_overseas !== record.is_overseas) {
+      throw new Error(`Record ${index + 1}: is_overseas conflicts with overseas_classification.is_overseas.`)
+    }
+    if (!Array.isArray(classification.evidence) || classification.evidence.length === 0) {
+      throw new Error(`Record ${index + 1}: overseas classification requires at least one evidence record.`)
+    }
+    const overseasEvidence = classification.evidence.map((item, evidenceIndex) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        throw new Error(`Record ${index + 1}: overseas evidence ${evidenceIndex + 1} must be an object.`)
+      }
+      if (item.is_overseas !== classification.is_overseas) {
+        throw new Error(`Record ${index + 1}: nationality classification evidence conflicts on overseas status.`)
+      }
+      if (typeof item.evidence !== 'string' || !item.evidence.trim()) {
+        throw new Error(`Record ${index + 1}: overseas evidence ${evidenceIndex + 1} needs an evidence description.`)
+      }
+      return {
+        is_overseas: item.is_overseas,
+        source_url: validateSourceUrl(item.source_url, `overseas_classification.evidence[${evidenceIndex}].source_url`, index),
+        evidence: item.evidence.trim(),
+      }
+    })
     if (typeof record.is_wicketkeeper !== 'boolean') {
       throw new Error(`Record ${index + 1}: is_wicketkeeper must be true or false.`)
     }
@@ -68,6 +129,16 @@ export function validatePlayerEligibilityImport(records, expectedRoster, now = n
     const sources = Object.fromEntries(
       REQUIRED_FACTS.map((field) => [field, validateSourceUrl(record.sources[field], field, index)])
     )
+    if (!record.confidence || typeof record.confidence !== 'object' || Array.isArray(record.confidence)) {
+      throw new Error(`Record ${index + 1}: confidence must identify each required fact.`)
+    }
+    const confidence = Object.fromEntries(REQUIRED_FACTS.map((field) => {
+      if (!CONFIDENCE_VALUES.has(record.confidence[field])) {
+        throw new Error(`Record ${index + 1}: confidence.${field} must be high, medium, or low.`)
+      }
+      return [field, record.confidence[field]]
+    }))
+    if (seasonSourceUrl) sources.is_overseas_season = seasonSourceUrl
 
     return {
       id,
@@ -75,8 +146,17 @@ export function validatePlayerEligibilityImport(records, expectedRoster, now = n
       nationality,
       ipl_appearances: record.ipl_appearances,
       is_overseas: record.is_overseas,
+      is_overseas_season: hasSeasonMetadata ? classification.latest_ipl_season : null,
+      overseas_classification_status: classification.status,
+      overseas_classification_source_url: overseasEvidence[0].source_url,
+      overseas_classification_evidence: overseasEvidence[0].evidence,
+      overseas_classification_evidence_records: overseasEvidence,
       is_wicketkeeper: record.is_wicketkeeper,
-      eligibility_sources: sources,
+      eligibility_sources: {
+        ...sources,
+        is_overseas: overseasEvidence[0].source_url,
+      },
+      eligibility_confidence: confidence,
       eligibility_verified_at: reviewedAt.toISOString(),
     }
   })

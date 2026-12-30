@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { classifyNationality, normalizeNationality } from './nationality-policy.mjs'
 
 const FIELD_NAMES = ['nationality', 'is_overseas', 'is_wicketkeeper', 'ipl_appearances']
 const CONFIDENCE = new Set(['high', 'medium', 'low', 'none'])
@@ -19,6 +20,7 @@ function validateEvidence(evidence, roster, appearance) {
   const appearanceById = new Map(appearance.records.map((row) => [row.id.toLowerCase(), row]))
   const seen = new Set()
   const counts = Object.fromEntries(FIELD_NAMES.map((field) => [field, { verified: 0, pending: 0 }]))
+  const seasonCounts = { verified: 0, pending: 0 }
 
   for (const [index, record] of evidence.records.entries()) {
     const id = String(record?.id ?? '').toLowerCase()
@@ -53,6 +55,37 @@ function validateEvidence(evidence, roster, appearance) {
       }
       if (!item.identity_match || !String(item.identity_match.method ?? '').trim()) {
         fail(`Evidence record ${index + 1}: ${field} needs an identity-match explanation.`)
+      }
+
+      if (field === 'is_overseas') {
+        if (!['verified', 'pending'].includes(item.latest_ipl_season_status)) {
+          fail(`Evidence record ${index + 1}: invalid latest IPL season evidence status.`)
+        }
+        if (item.latest_ipl_season_status === 'verified') {
+          if (!Number.isInteger(item.latest_ipl_season) || item.latest_ipl_season < 2008 || item.latest_ipl_season > 2100) {
+            fail(`Evidence record ${index + 1}: verified latest IPL season must be a valid season.`)
+          }
+          if (typeof item.latest_ipl_season_evidence !== 'string' || !item.latest_ipl_season_evidence.trim()) {
+            fail(`Evidence record ${index + 1}: verified latest IPL season needs an evidence description.`)
+          }
+          let seasonSource
+          try {
+            seasonSource = new URL(item.latest_ipl_season_source_url)
+          } catch {
+            fail(`Evidence record ${index + 1}: verified latest IPL season needs a valid source URL.`)
+          }
+          if (seasonSource.protocol !== 'https:' || seasonSource.username || seasonSource.password
+            || seasonSource.search || seasonSource.hash || /(^|\.)(localhost|local|invalid)$/i.test(seasonSource.hostname)
+            || /^127\./.test(seasonSource.hostname)) {
+            fail(`Evidence record ${index + 1}: latest IPL season source must be a public HTTPS page without credentials or tokens.`)
+          }
+          seasonCounts.verified++
+        } else {
+          if (item.latest_ipl_season !== null || item.latest_ipl_season_source_url !== null || item.latest_ipl_season_evidence !== null) {
+            fail(`Evidence record ${index + 1}: pending latest IPL season evidence must remain null.`)
+          }
+          seasonCounts.pending++
+        }
       }
       if (item.identity_match.cricsheet_id
         && item.identity_match.cricsheet_id.toLowerCase() !== String(record.source_player_id).toLowerCase()) {
@@ -102,17 +135,30 @@ function validateEvidence(evidence, roster, appearance) {
       }
       counts[field].verified++
     }
+    const nationality = record.fields.nationality
+    const overseas = record.fields.is_overseas
+    if (nationality.status === 'verified' && overseas.status === 'verified') {
+      const normalized = normalizeNationality(nationality.value)
+      if (!normalized) fail(`Evidence record ${index + 1}: verified nationality is not recognized by the Arena policy.`)
+      if (nationality.normalized_value !== normalized) fail(`Evidence record ${index + 1}: normalized nationality does not match its raw value.`)
+      if (overseas.value !== classifyNationality(normalized)) {
+        fail(`Evidence record ${index + 1}: overseas classification conflicts with the Arena nationality policy.`)
+      }
+      if (!String(overseas.source_type).includes('Nationality-based Arena policy')) {
+        fail(`Evidence record ${index + 1}: overseas classification must identify the nationality policy.`)
+      }
+    }
   }
   if (seen.size !== roster.length) fail('Evidence does not cover every roster ID.')
-  if (evidence.import_ready !== false || evidence.summary?.import_ready !== false) {
-    fail('Evidence with pending facts must remain marked not import-ready.')
-  }
-
   for (const field of FIELD_NAMES) {
     if (evidence.summary?.field_counts?.[field]?.verified !== counts[field].verified
       || evidence.summary?.field_counts?.[field]?.pending !== counts[field].pending) {
       fail(`Summary counts do not match evidence records for ${field}.`)
     }
+  }
+  if (evidence.summary?.latest_ipl_season_counts?.verified !== seasonCounts.verified
+    || evidence.summary?.latest_ipl_season_counts?.pending !== seasonCounts.pending) {
+    fail('Summary counts do not match latest IPL season evidence.')
   }
   if (!Array.isArray(evidence.conflicts)) fail('Cross-source conflicts must be listed.')
   for (const conflict of evidence.conflicts) {
@@ -135,7 +181,15 @@ function validateEvidence(evidence, roster, appearance) {
       fail(`Resolved conflict for ${conflict.player} needs a documented resolution.`)
     }
   }
-  return counts
+  const requiredFactsComplete = FIELD_NAMES.every((field) => counts[field].pending === 0)
+  const unresolvedRequiredConflict = evidence.conflicts.some((conflict) =>
+    conflict.status === 'pending' && FIELD_NAMES.includes(conflict.field)
+  )
+  const importReady = requiredFactsComplete && !unresolvedRequiredConflict
+  if (evidence.import_ready !== importReady || evidence.summary?.import_ready !== importReady) {
+    fail(`Evidence import_ready must be ${importReady} based on required facts and unresolved required conflicts.`)
+  }
+  return { ...counts, latest_ipl_season: seasonCounts }
 }
 
 async function main() {

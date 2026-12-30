@@ -13,10 +13,11 @@ for (const record of evidence.records) {
   if (!counts.has(record.id)) throw new Error(`No appearance snapshot row for ${record.id}`)
   record.ipl_appearances = counts.get(record.id)
   record.fields.ipl_appearances.value = record.ipl_appearances
-  if (record.fields.is_overseas.status === 'pending') {
-    record.fields.is_overseas.source_type = 'Explicit IPL classification source not established'
-    record.fields.is_overseas.source_url = 'https://www.iplt20.com/auction'
-    record.fields.is_overseas.evidence = 'The official auction index and the reviewed squad material do not provide a single complete, historical, roster-wide per-player IPL overseas classification for this exact record. Nationality is not used as a proxy.'
+  if (!record.fields.is_overseas.latest_ipl_season_status) {
+    record.fields.is_overseas.latest_ipl_season_status = 'pending'
+    record.fields.is_overseas.latest_ipl_season = null
+    record.fields.is_overseas.latest_ipl_season_source_url = null
+    record.fields.is_overseas.latest_ipl_season_evidence = null
   }
   if (record.full_name === 'D Wiese') {
     record.fields.nationality = {
@@ -65,13 +66,20 @@ for (const conflict of evidence.conflicts) {
   }
 }
 evidence.summary = {
-  field_counts: {
-    nationality: { verified: 389, pending: 0 },
-    is_overseas: { verified: 0, pending: 389 },
-    is_wicketkeeper: { verified: 389, pending: 0 },
-    ipl_appearances: { verified: 389, pending: 0 },
+  field_counts: Object.fromEntries(['nationality', 'is_overseas', 'is_wicketkeeper', 'ipl_appearances'].map((field) => [
+    field,
+    {
+      verified: evidence.records.filter((record) => record.fields[field].status === 'verified').length,
+      pending: evidence.records.filter((record) => record.fields[field].status === 'pending').length,
+    },
+  ])),
+  latest_ipl_season_counts: {
+    verified: evidence.records.filter((record) => record.fields.is_overseas.latest_ipl_season_status === 'verified').length,
+    pending: evidence.records.filter((record) => record.fields.is_overseas.latest_ipl_season_status === 'pending').length,
   },
-  import_ready: false,
-  reason: 'Explicit player-specific IPL overseas classification remains pending for all 389 players.',
+  import_ready: evidence.records.every((record) => ['nationality', 'is_overseas', 'ipl_appearances', 'is_wicketkeeper']
+    .every((field) => record.fields[field].status === 'verified')),
+  reason: 'Latest IPL season evidence is optional historical metadata; import readiness depends on verified nationality, nationality-policy classification, appearances, and wicketkeeper facts.',
 }
+evidence.import_ready = evidence.summary.import_ready
 await writeFile(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`)

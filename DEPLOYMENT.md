@@ -4,9 +4,9 @@ This document describes a future controlled launch. No hosting project was creat
 
 ## Current production gate
 
-The connected Supabase project still records migrations `20261228053056` and `20261228053109`. Local migrations `20261228053200_room_scoped_draft_and_batting_order.sql` and `20261228053201_verified_player_eligibility_rules.sql` are not recorded as applied.
+The production Supabase migration history was not queried during this local pass. Treat local migrations `20261228053200_room_scoped_draft_and_batting_order.sql`, `20261228053201_verified_player_eligibility_rules.sql`, and `20261228053202_season_aware_overseas_classification.sql` as pending until their status is confirmed in the production project.
 
-The current frontend uses the room-scoped RPCs added by migration 53200. It cannot be considered compatible with the deployed backend until that migration and a matching frontend release are coordinated. Migration 53201 also adds a fail-closed eligibility trigger. Since explicit IPL overseas classification is still pending for all 389 players, applying that migration before the verified import would prevent player selections. Hold both migrations and the public frontend release until the data and deployment sequence are reviewed together.
+The current frontend uses the room-scoped RPCs added by migration 53200. It cannot be considered compatible with the deployed backend until that migration and a matching frontend release are coordinated. Migration 53201 adds a fail-closed eligibility trigger; migration 53202 adds verified classification provenance and optional latest-season metadata. The local manifest and roster-bound import are validated and import-ready, but no migration or import has been applied to production. Hold the public frontend release until the migration and deployment sequence are reviewed against the live schema.
 
 ## Hosting options
 
@@ -32,12 +32,12 @@ The app uses anonymous Supabase Auth, then room-member RPC checks and RLS. Befor
 
 1. Back up the database and capture the exact live schema, RPC definitions, grants, and current migration history.
 2. Review the PostgreSQL 17 GitHub Actions run and compare its baseline with the then-current live schema.
-3. Finish and validate player eligibility evidence. Do not infer overseas status from nationality. Generate import SQL only after every required row has evidence and the roster-bound validator passes.
+3. Validate player eligibility evidence and the roster-bound import. The Arena rule is India => Domestic and other recognized nationalities => Overseas; all four required facts need evidence. Latest-season metadata is optional.
 4. In an approved maintenance window, apply migration 53200 to add room-scoped draft and batting-order RPCs. Deploy the matching frontend only when those RPCs are present.
-5. Apply migration 53201 only when the complete verified eligibility import is ready to follow. Its trigger intentionally rejects selections with missing eligibility data. Confirm all 389 rows are populated and re-run the game-rule tests before reopening drafts.
+5. Apply migrations 53201 and 53202 only when the complete verified eligibility import is ready to follow. Their constraints and trigger intentionally reject selections with missing or unverified eligibility data. Latest-season metadata may be null. Confirm all 389 rows are populated and re-run the game-rule tests before reopening drafts.
 6. Run the production smoke checklist below using two separate test accounts and a controlled test room. Do not use real player data as a substitute for the isolated test suite.
 
-No production migration or import SQL is currently prepared for execution. There is no safe reason to bypass the missing overseas evidence.
+The validated local import artifact exists as SQL text only and has not been executed. Compare its roster and sources against the production target and apply it only within an approved rollout.
 
 ## Rollback and recovery
 

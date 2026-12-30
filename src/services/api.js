@@ -60,7 +60,7 @@ export async function loadReferenceData(force = false) {
         .range(0, 999),
       supabase
         .from('players')
-        .select('id, nationality, ipl_appearances, is_overseas, is_wicketkeeper, eligibility_sources, eligibility_verified_at')
+      .select('id, nationality, ipl_appearances, is_overseas, is_overseas_season, overseas_classification_status, overseas_classification_source_url, overseas_classification_evidence, is_wicketkeeper, eligibility_sources, eligibility_confidence, eligibility_verified_at')
         .range(0, 999),
       supabase
         .from('player_franchises')
@@ -108,7 +108,12 @@ export async function loadReferenceData(force = false) {
         ipl_appearances: Number.isInteger(eligibility.ipl_appearances) ? eligibility.ipl_appearances : null,
         is_wicketkeeper: typeof eligibility.is_wicketkeeper === 'boolean' ? eligibility.is_wicketkeeper : null,
         is_overseas: typeof eligibility.is_overseas === 'boolean' ? eligibility.is_overseas : null,
+        is_overseas_season: Number.isInteger(eligibility.is_overseas_season) ? eligibility.is_overseas_season : null,
+        overseas_classification_status: eligibility.overseas_classification_status || null,
+        overseas_classification_source_url: eligibility.overseas_classification_source_url || null,
+        overseas_classification_evidence: eligibility.overseas_classification_evidence || null,
         eligibility_sources: eligibility.eligibility_sources || null,
+        eligibility_confidence: eligibility.eligibility_confidence || null,
         eligibility_verified_at: eligibility.eligibility_verified_at || null,
         eligibility_metadata_supported: metadataSupported,
         franchises: fids,

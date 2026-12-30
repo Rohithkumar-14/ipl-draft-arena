@@ -4,12 +4,112 @@
 
 BEGIN;
 
+DO $preflight$
+DECLARE
+  v_missing text[] := ARRAY[]::text[];
+  v_result text;
+BEGIN
+  IF pg_catalog.to_regclass('public.rooms') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'public.rooms'); END IF;
+  IF pg_catalog.to_regclass('public.room_members') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'public.room_members'); END IF;
+  IF pg_catalog.to_regclass('public.team_selections') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'public.team_selections'); END IF;
+  IF pg_catalog.to_regclass('public.player_franchises') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'public.player_franchises'); END IF;
+  IF pg_catalog.to_regclass('public.players') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'public.players'); END IF;
+  IF pg_catalog.to_regclass('public.franchises') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'public.franchises'); END IF;
+  IF pg_catalog.to_regprocedure('public.join_draft_room(text,text,text)') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'RPC public.join_draft_room(text,text,text)'); END IF;
+  IF pg_catalog.to_regprocedure('public.resolve_draft_toss(text)') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'RPC public.resolve_draft_toss(text)'); END IF;
+  IF pg_catalog.to_regprocedure('public.select_draft_player(uuid)') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'RPC public.select_draft_player(uuid)'); END IF;
+  IF pg_catalog.to_regprocedure('public.undo_latest_draft_pick()') IS NULL THEN v_missing := pg_catalog.array_append(v_missing, 'RPC public.undo_latest_draft_pick()'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'authenticated') THEN v_missing := pg_catalog.array_append(v_missing, 'role authenticated'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'anon') THEN v_missing := pg_catalog.array_append(v_missing, 'role anon'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'service_role') THEN v_missing := pg_catalog.array_append(v_missing, 'role service_role'); END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_publication WHERE pubname = 'supabase_realtime') THEN v_missing := pg_catalog.array_append(v_missing, 'publication supabase_realtime'); END IF;
+
+  IF pg_catalog.cardinality(v_missing) > 0 THEN
+    RAISE EXCEPTION 'Room migration preflight failed; missing expected objects: %', pg_catalog.array_to_string(v_missing, ', ');
+  END IF;
+  IF pg_catalog.pg_get_function_result('public.join_draft_room(text,text,text)'::regprocedure) <> 'uuid' THEN
+    RAISE EXCEPTION 'Room migration preflight failed; join_draft_room(text,text,text) must return uuid';
+  END IF;
+  SELECT pg_catalog.string_agg(expected.table_name || '.' || expected.column_name, ', ')
+  INTO v_result
+  FROM (VALUES
+    ('rooms','id'),('rooms','room_code'),('rooms','mode'),('rooms','status'),('rooms','phase'),('rooms','host_user_id'),('rooms','current_turn_user_id'),('rooms','updated_at'),
+    ('room_members','room_id'),('room_members','user_id'),('room_members','seat'),('room_members','display_name'),('room_members','franchise_id'),
+    ('team_selections','id'),('team_selections','room_id'),('team_selections','user_id'),('team_selections','player_id'),('team_selections','selection_type'),('team_selections','pick_number'),('team_selections','pick_order'),
+    ('player_franchises','player_id'),('player_franchises','franchise_id'),('players','id'),('franchises','id')
+  ) AS expected(table_name, column_name)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_attribute AS a
+    WHERE a.attrelid = pg_catalog.to_regclass('public.' || expected.table_name)
+      AND a.attname = expected.column_name AND a.attnum > 0 AND NOT a.attisdropped
+  );
+  IF v_result IS NOT NULL THEN
+    RAISE EXCEPTION 'Room migration preflight failed; required live columns are missing: %', v_result;
+  END IF;
+  IF EXISTS (
+       SELECT 1 FROM pg_catalog.pg_constraint
+       WHERE conname = 'team_selections_batting_position_check'
+         AND conrelid = 'public.team_selections'::regclass
+     )
+     OR EXISTS (
+       SELECT 1 FROM pg_catalog.pg_attribute
+       WHERE attrelid = 'public.team_selections'::regclass
+         AND attname IN ('batting_position', 'batting_order_before', 'batting_order_after')
+         AND attnum > 0 AND NOT attisdropped
+     ) THEN
+    RAISE EXCEPTION 'Room migration preflight failed; batting-order objects already exist. Inspect possible partial or manual application before retrying.';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.team_selections
+    GROUP BY room_id, user_id, selection_type
+    HAVING count(*) FILTER (WHERE selection_type = 'regular') > 11
+       OR count(*) FILTER (WHERE selection_type = 'impact') > 1
+  ) THEN
+    RAISE EXCEPTION 'Room migration preflight failed; existing selection counts exceed the supported XI/Impact limits';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM public.rooms AS r
+    WHERE r.status = 'drafting'
+      AND (SELECT count(*) FROM public.team_selections AS s WHERE s.room_id = r.id AND s.selection_type = 'regular') = 22
+      AND (SELECT count(*) FROM public.team_selections AS s WHERE s.room_id = r.id AND s.selection_type = 'impact') = 2
+      AND (
+        (SELECT count(*) FROM public.room_members AS rm WHERE rm.room_id = r.id) <> 2
+        OR EXISTS (
+          SELECT 1 FROM public.room_members AS rm
+          WHERE rm.room_id = r.id
+            AND ((SELECT count(*) FROM public.team_selections AS s WHERE s.room_id = r.id AND s.user_id = rm.user_id AND s.selection_type = 'regular') <> 11
+              OR (SELECT count(*) FROM public.team_selections AS s WHERE s.room_id = r.id AND s.user_id = rm.user_id AND s.selection_type = 'impact') <> 1)
+        )
+      )
+  ) THEN
+    RAISE EXCEPTION 'Room migration preflight failed; a full drafting room has invalid member/pick distribution. Repair it before migration.';
+  END IF;
+END;
+$preflight$;
+
 ALTER TABLE public.team_selections
-  ADD COLUMN IF NOT EXISTS batting_position smallint;
+  ADD COLUMN batting_position smallint;
 ALTER TABLE public.team_selections
-  ADD COLUMN IF NOT EXISTS batting_order_before jsonb;
+  ADD COLUMN batting_order_before jsonb;
 ALTER TABLE public.team_selections
-  ADD COLUMN IF NOT EXISTS batting_order_after jsonb;
+  ADD COLUMN batting_order_after jsonb;
+
+-- Preserve an existing draft's pick-order as its initial batting order.
+-- Positions are unique per room/user and the source order is deterministic.
+WITH ranked_regular_selections AS (
+  SELECT s.id,
+    pg_catalog.row_number() OVER (
+      PARTITION BY s.room_id, s.user_id
+      ORDER BY s.pick_number, s.pick_order, s.id
+    )::smallint AS batting_position
+  FROM public.team_selections AS s
+  WHERE s.selection_type = 'regular'
+)
+UPDATE public.team_selections AS s
+SET batting_position = ranked.batting_position
+FROM ranked_regular_selections AS ranked
+WHERE ranked.id = s.id;
 
 DO $$
 BEGIN
@@ -32,6 +132,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS team_selections_unique_regular_batting_pos
 
 CREATE INDEX IF NOT EXISTS team_selections_room_user_pos_idx
   ON public.team_selections (room_id, user_id, selection_type, batting_position);
+
+-- Older clients could leave a fully picked room in drafting. Close only rooms
+-- with both complete XIs and one impact pick per member; the preflight rejects
+-- malformed full rooms so this repair cannot silently bless partial data.
+UPDATE public.rooms AS r
+SET status = 'completed', phase = 'completed', current_turn_user_id = NULL, updated_at = now()
+WHERE r.status = 'drafting'
+  AND (SELECT count(*) FROM public.room_members AS rm WHERE rm.room_id = r.id) = 2
+  AND (SELECT count(*) FROM public.team_selections AS s WHERE s.room_id = r.id AND s.selection_type = 'regular') = 22
+  AND (SELECT count(*) FROM public.team_selections AS s WHERE s.room_id = r.id AND s.selection_type = 'impact') = 2
+  AND NOT EXISTS (
+    SELECT 1 FROM public.room_members AS rm
+    WHERE rm.room_id = r.id
+      AND ((SELECT count(*) FROM public.team_selections AS s WHERE s.room_id = r.id AND s.user_id = rm.user_id AND s.selection_type = 'regular') <> 11
+        OR (SELECT count(*) FROM public.team_selections AS s WHERE s.room_id = r.id AND s.user_id = rm.user_id AND s.selection_type = 'impact') <> 1)
+  );
 
 DO $$
 BEGIN
@@ -958,19 +1074,20 @@ $$;
 -- Remove authenticated access to the ambiguous legacy picker and completed-room
 -- undo path so clients cannot bypass the explicit-room functions.
 REVOKE ALL PRIVILEGES ON FUNCTION public.select_draft_player(uuid)
-  FROM PUBLIC, anon, authenticated;
+  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL PRIVILEGES ON FUNCTION public.resolve_draft_toss(text)
-  FROM PUBLIC, anon, authenticated;
+  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL PRIVILEGES ON FUNCTION public.undo_latest_draft_pick()
-  FROM PUBLIC, anon, authenticated;
+  FROM PUBLIC, anon, authenticated, service_role;
 DO $$
 BEGIN
   IF pg_catalog.to_regprocedure('public.select_draft_player_with_position(uuid,smallint,text)') IS NOT NULL THEN
-    EXECUTE 'REVOKE ALL PRIVILEGES ON FUNCTION public.select_draft_player_with_position(uuid, smallint, text) FROM PUBLIC, anon, authenticated';
+    EXECUTE 'REVOKE ALL PRIVILEGES ON FUNCTION public.select_draft_player_with_position(uuid, smallint, text) FROM PUBLIC, anon, authenticated, service_role';
   END IF;
 END;
 $$;
 REVOKE ALL PRIVILEGES ON FUNCTION public.get_room_join_preview(text) FROM PUBLIC, anon, service_role;
+REVOKE ALL PRIVILEGES ON FUNCTION public.join_draft_room(text, text, text) FROM PUBLIC, anon, service_role;
 REVOKE ALL PRIVILEGES ON FUNCTION public.resolve_draft_toss_in_room(uuid, text) FROM PUBLIC, anon, service_role;
 REVOKE ALL PRIVILEGES ON FUNCTION public.select_draft_player_with_position_in_room(uuid, uuid, smallint, text) FROM PUBLIC, anon, service_role;
 REVOKE ALL PRIVILEGES ON FUNCTION public.move_batting_position(uuid, uuid, smallint, text) FROM PUBLIC, anon, service_role;
@@ -991,6 +1108,7 @@ BEGIN
     FROM pg_catalog.pg_proc AS p
     WHERE p.oid IN (
       'public.get_room_join_preview(text)'::regprocedure,
+      'public.join_draft_room(text,text,text)'::regprocedure,
       'public.resolve_draft_toss_in_room(uuid,text)'::regprocedure,
       'public.select_draft_player_with_position_in_room(uuid,uuid,smallint,text)'::regprocedure,
       'public.move_batting_position(uuid,uuid,smallint,text)'::regprocedure,
@@ -1021,6 +1139,7 @@ END;
 $$;
 
 GRANT EXECUTE ON FUNCTION public.get_room_join_preview(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.join_draft_room(text, text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.resolve_draft_toss_in_room(uuid, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.select_draft_player_with_position_in_room(uuid, uuid, smallint, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.move_batting_position(uuid, uuid, smallint, text) TO authenticated;

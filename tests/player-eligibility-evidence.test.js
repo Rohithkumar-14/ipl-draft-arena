@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { validateEvidence } from '../scripts/validate-player-eligibility-evidence.mjs'
+import { classifyNationality, normalizeNationality } from '../scripts/nationality-policy.mjs'
 
 const evidence = JSON.parse(await readFile(new URL('../data/player-eligibility-evidence.json', import.meta.url), 'utf8'))
 const roster = JSON.parse(await readFile(new URL('../data/player-roster.expected.json', import.meta.url), 'utf8'))
@@ -12,17 +13,53 @@ test('evidence exactly covers stable roster IDs and preserves Cricsheet appearan
   assert.equal(evidence.records.length, 389)
   assert.deepEqual(counts, {
     nationality: { verified: 389, pending: 0 },
-    is_overseas: { verified: 0, pending: 389 },
+    is_overseas: { verified: 389, pending: 0 },
     is_wicketkeeper: { verified: 389, pending: 0 },
     ipl_appearances: { verified: 389, pending: 0 },
+    latest_ipl_season: { verified: 16, pending: 373 },
   })
+  assert.equal(evidence.summary.latest_ipl_season_counts.verified, 16)
+  assert.equal(evidence.import_ready, true)
 })
 
-test('pending facts remain null and cannot silently become false', () => {
+test('all overseas values follow the independent Arena nationality policy', () => {
+  for (const record of evidence.records) {
+    const nationality = record.fields.nationality
+    const overseas = record.fields.is_overseas
+    assert.equal(overseas.status, 'verified')
+    assert.equal(nationality.normalized_value, normalizeNationality(nationality.value))
+    assert.equal(overseas.value, classifyNationality(nationality.value))
+    assert.match(overseas.source_type, /Nationality-based Arena policy/)
+    assert.ok(overseas.source_url)
+  }
+  const raghuvanshi = evidence.records.find((record) => record.source_player_id === 'd7017798')
+  assert.equal(raghuvanshi.fields.is_overseas.value, false)
+  assert.equal(raghuvanshi.fields.is_overseas.latest_ipl_season_status, 'verified')
+})
+
+test('pending season facts remain null independently of verified classification', () => {
   const copy = structuredClone(evidence)
-  const row = copy.records.find((record) => record.fields.is_overseas.status === 'pending')
-  row.fields.is_overseas.value = false
-  assert.throws(() => validateEvidence(copy, roster, appearance), /pending is_overseas must remain null/)
+  const row = copy.records.find((record) => record.fields.is_overseas.latest_ipl_season_status === 'pending')
+  row.fields.is_overseas.latest_ipl_season = 2024
+  assert.throws(() => validateEvidence(copy, roster, appearance), /pending latest IPL season evidence must remain null/)
+  const claimedSeason = structuredClone(evidence)
+  const pending = claimedSeason.records.find((record) => record.fields.is_overseas.latest_ipl_season_status === 'pending')
+  pending.fields.is_overseas.latest_ipl_season = 2024
+  assert.throws(() => validateEvidence(claimedSeason, roster, appearance), /pending latest IPL season evidence must remain null/)
+  assert.equal(evidence.import_ready, true)
+})
+
+test('missing, unknown or inconsistent nationality policy inputs fail validation', () => {
+  assert.equal(classifyNationality('India'), false)
+  assert.equal(classifyNationality('United States'), true)
+  assert.equal(normalizeNationality('USA'), 'United States of America')
+  assert.equal(classifyNationality('Overseas'), null)
+  const missing = structuredClone(evidence)
+  missing.records[0].fields.nationality.value = 'Overseas'
+  assert.throws(() => validateEvidence(missing, roster, appearance), /not recognized by the Arena policy/)
+  const conflict = structuredClone(evidence)
+  conflict.records[0].fields.is_overseas.value = !conflict.records[0].fields.is_overseas.value
+  assert.throws(() => validateEvidence(conflict, roster, appearance), /conflicts with the Arena nationality policy/)
 })
 
 test('verified facts require a source URL, source type, evidence and confidence', () => {
@@ -46,10 +83,10 @@ test('duplicate IDs, changed roster identity and changed appearance counts fail 
   assert.throws(() => validateEvidence(wrongCount, roster, appearance), /appearance count differs/)
 })
 
-test('role and nationality conflicts are resolved with an explicit convention', () => {
+test('role and nationality conflicts are resolved with explicit evidence and policy', () => {
   const conflicts = evidence.conflicts
-  assert.equal(conflicts.length, 4)
-  assert.equal(conflicts.filter((item) => item.status === 'resolved').length, 4)
+  assert.equal(conflicts.length, 7)
+  assert.equal(conflicts.filter((item) => item.status === 'resolved').length, 7)
   assert.deepEqual(conflicts.filter((item) => item.status === 'pending').map((item) => item.player), [])
   const wiese = evidence.records.find((record) => record.full_name === 'D Wiese')
   assert.equal(wiese.fields.nationality.status, 'verified')

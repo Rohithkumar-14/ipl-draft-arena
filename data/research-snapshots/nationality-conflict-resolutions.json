@@ -1,0 +1,28 @@
+[
+  {
+    "cricsheet_id": "9a158001",
+    "source_row": 103,
+    "source_dataset_country": "England",
+    "accepted_nationality": "Pakistan",
+    "status": "resolved",
+    "source_url": "https://www.iplt20.com/players/fe53dc47-11b2-4a14-9d30-c7a2b54a82bd/azhar-mahmood-sagar-12327/stats",
+    "supporting_source_urls": [
+      "https://www.iplt20.com/news/article/azhar-mahmoods-tour-de-cricket",
+      "https://www.icc-cricket.com/news/azhar-mahmood-hoping-to-fire-for-kings-xi-punjab-in-ipl"
+    ],
+    "evidence": "The supplied dataset gives England. Azhar Mahmood's official IPLT20 profile labels his nationality Pakistan. IPL and ICC profiles describe his Pakistan international career and distinguish that from English-qualified county status. The adopted nationality policy therefore uses Pakistan; either country would map to overseas under the Arena rule."
+  },
+  {
+    "cricsheet_id": "3fca55af",
+    "source_row": 605,
+    "source_dataset_country": "India",
+    "accepted_nationality": "United States of America",
+    "status": "resolved",
+    "source_url": "https://www.iplt20.com/players/a52962b5-c2ff-4c09-9f31-527e391d9d95/sunny-sohal-17700/stats",
+    "supporting_source_urls": [
+      "https://usacricket.org/wp-content/uploads/2025/02/List-of-USA-National-Players-Male.pdf",
+      "https://www.windiescricket.com/players/sunny-sohal-4967/"
+    ],
+    "evidence": "The supplied dataset gives India. Sunny Sohal's official IPLT20 profile labels his nationality United States of America; USA Cricket's player list includes him, and Windies Cricket's profile lists his United States international record. The supplied value is not used as proof of birthplace or nationality."
+  }
+]

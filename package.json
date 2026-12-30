@@ -8,9 +8,12 @@
     "build": "vite build",
     "test": "node --test",
     "validate:player-eligibility-evidence": "node scripts/validate-player-eligibility-evidence.mjs",
+    "research:overseas": "node scripts/build-overseas-research-index.mjs",
     "validate:player-eligibility": "node scripts/validate-player-eligibility.mjs",
+    "export:player-eligibility-import": "node scripts/export-player-eligibility-import.mjs",
     "count:cricsheet-appearances": "node scripts/count-cricsheet-ipl-appearances.mjs",
     "build:eligibility-import-sql": "node scripts/build-player-eligibility-import-sql.mjs",
+    "build:existing-selection-preflight": "node scripts/build-existing-selection-preflight.mjs",
     "preview": "vite preview"
   },
   "devDependencies": {

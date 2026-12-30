@@ -1303,8 +1303,18 @@
 
 .roster-slot__name {
   flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
   font-weight: 600;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roster-slot__name > span:first-child {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1556,12 +1566,33 @@
 }
 
 .player-card__name {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  min-width: 0;
   font-size: 0.88rem;
   font-weight: 600;
   line-height: 1.18;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.player-card__name > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nationality-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  font-size: 0.82em;
+  line-height: 1;
+  cursor: help;
+  vertical-align: middle;
 }
 
 .player-card__franchises {
@@ -1946,6 +1977,7 @@
 
 .final-player-item__name {
   flex: 1;
+  min-width: 0;
   font-size: 0.96rem;
   font-weight: 600;
 }

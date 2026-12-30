@@ -41,6 +41,14 @@ BEGIN
     WHERE table_schema = 'public' AND table_name = 'players'
       AND column_name = 'ipl_appearances' AND data_type = 'integer'
   ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'players'
+      AND column_name = 'is_overseas_season' AND data_type = 'smallint'
+  ) OR NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'players'
+      AND column_name = 'eligibility_confidence' AND data_type = 'jsonb'
+  ) OR NOT EXISTS (
     SELECT 1 FROM information_schema.triggers
     WHERE trigger_schema = 'public' AND event_object_table = 'team_selections'
       AND trigger_name = 'team_selections_verified_eligibility_before_insert'
@@ -63,6 +71,7 @@ BEGIN
   END IF;
   FOREACH v_signature IN ARRAY ARRAY[
     'public.get_room_join_preview(text)',
+    'public.join_draft_room(text,text,text)',
     'public.resolve_draft_toss_in_room(uuid,text)',
     'public.select_draft_player_with_position_in_room(uuid,uuid,smallint,text)',
     'public.move_batting_position(uuid,uuid,smallint,text)',
@@ -87,7 +96,7 @@ BEGIN
     JOIN pg_namespace AS n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
       AND p.proname = ANY (ARRAY[
-        'get_room_join_preview', 'resolve_draft_toss_in_room',
+        'get_room_join_preview', 'join_draft_room', 'resolve_draft_toss_in_room',
         'select_draft_player_with_position_in_room', 'move_batting_position',
         'swap_batting_positions', 'set_impact_batting_position',
         'reorder_batting_order', 'undo_latest_draft_pick_in_room'
@@ -100,11 +109,39 @@ BEGIN
   END IF;
   IF has_function_privilege('authenticated', 'public.select_draft_player(uuid)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.resolve_draft_toss(text)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.undo_latest_draft_pick()', 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', 'public.undo_latest_draft_pick()', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.select_draft_player(uuid)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.resolve_draft_toss(text)', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.undo_latest_draft_pick()', 'EXECUTE') THEN
     RAISE EXCEPTION 'An ambiguous legacy RPC remains executable by authenticated';
   END IF;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.team_selections'::regclass) THEN
     RAISE EXCEPTION 'Team selections RLS is not enabled';
+  END IF;
+
+  -- The pre-migration 19C88C room has its complete roster already; the migration
+  -- must close it and give each existing regular XI unique positions 1 through 11.
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000011', true);
+  IF NOT EXISTS (
+    SELECT 1 FROM public.rooms
+    WHERE room_code = '19C88C' AND status = 'completed' AND phase = 'completed'
+      AND current_turn_user_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Existing room 19C88C was not reconciled to completed';
+  END IF;
+  IF (SELECT count(*) FROM public.team_selections AS s JOIN public.rooms AS r ON r.id = s.room_id WHERE r.room_code = '19C88C') <> 24
+     OR EXISTS (
+       SELECT 1 FROM public.team_selections AS s JOIN public.rooms AS r ON r.id = s.room_id
+       WHERE r.room_code = '19C88C' AND s.selection_type = 'regular' AND s.batting_position IS NULL
+     )
+     OR EXISTS (
+       SELECT 1 FROM public.team_selections AS s JOIN public.rooms AS r ON r.id = s.room_id
+       WHERE r.room_code = '19C88C' AND s.selection_type = 'regular'
+       GROUP BY s.user_id
+       HAVING count(*) <> 11 OR count(DISTINCT s.batting_position) <> 11
+          OR min(s.batting_position) <> 1 OR max(s.batting_position) <> 11
+     ) THEN
+    RAISE EXCEPTION 'Existing room 19C88C does not have collision-free backfilled XI positions';
   END IF;
 
   -- Explicitly cover both possible owners of the 22nd regular pick: seat 2

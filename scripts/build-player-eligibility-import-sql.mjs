@@ -11,10 +11,42 @@ export function buildPlayerEligibilityImportSql(records, expectedRoster, now = n
   const rosterById = new Map(expectedRoster.map((row) => [row.id.toLowerCase(), row]))
   const values = normalized.map((row) => {
     const roster = rosterById.get(row.id.toLowerCase())
-    return `    (${sqlString(row.id)}::uuid, ${sqlString(row.full_name)}, ${sqlString(roster.source_player_id)}, ${sqlString(row.nationality)}, ${row.ipl_appearances}, ${row.is_overseas}, ${row.is_wicketkeeper}, ${sqlString(JSON.stringify(row.eligibility_sources))}::jsonb, ${sqlString(row.eligibility_verified_at)}::timestamptz)`
+    return `    (${sqlString(row.id)}::uuid, ${sqlString(row.full_name)}, ${sqlString(roster.source_player_id)}, ${sqlString(row.nationality)}, ${row.ipl_appearances}, ${row.is_overseas}, ${row.is_wicketkeeper}, ${row.is_overseas_season}, ${sqlString(row.overseas_classification_status)}, ${sqlString(row.overseas_classification_source_url)}, ${sqlString(row.overseas_classification_evidence)}, ${sqlString(JSON.stringify(row.eligibility_sources))}::jsonb, ${sqlString(JSON.stringify(row.eligibility_confidence))}::jsonb, ${sqlString(row.eligibility_verified_at)}::timestamptz)`
   })
 
-  return `-- Generated from reviewed player facts and an exact roster snapshot.\n-- Review source pages and the target schema before an authorized production import.\nBEGIN;\nDO $eligibility_import$\nDECLARE\n  v_updated integer;\nBEGIN\n  UPDATE public.players AS p\n  SET nationality = v.nationality,\n      ipl_appearances = v.ipl_appearances,\n      is_overseas = v.is_overseas,\n      is_wicketkeeper = v.is_wicketkeeper,\n      eligibility_sources = v.eligibility_sources,\n      eligibility_verified_at = v.eligibility_verified_at\n  FROM (VALUES\n${values.join(',\n')}\n  ) AS v(id, full_name, source_player_id, nationality, ipl_appearances, is_overseas, is_wicketkeeper, eligibility_sources, eligibility_verified_at)\n  WHERE p.id = v.id\n    AND p.full_name = v.full_name\n    AND p.source_player_id = v.source_player_id;\n  GET DIAGNOSTICS v_updated = ROW_COUNT;\n  IF v_updated <> ${normalized.length} THEN\n    RAISE EXCEPTION 'Eligibility import matched % players; expected ${normalized.length}', v_updated;\n  END IF;\nEND;\n$eligibility_import$;\nCOMMIT;\n`
+  return `-- Generated from reviewed player facts and an exact roster snapshot.
+-- This file is SQL text only. Review source pages and target schema before any authorized import.
+BEGIN;
+DO $eligibility_import$
+DECLARE
+  v_updated integer;
+BEGIN
+  UPDATE public.players AS p
+  SET nationality = v.nationality,
+      ipl_appearances = v.ipl_appearances,
+      is_overseas = v.is_overseas,
+      is_wicketkeeper = v.is_wicketkeeper,
+      is_overseas_season = v.is_overseas_season,
+      overseas_classification_status = v.overseas_classification_status,
+      overseas_classification_source_url = v.overseas_classification_source_url,
+      overseas_classification_evidence = v.overseas_classification_evidence,
+      eligibility_sources = v.eligibility_sources,
+      eligibility_confidence = v.eligibility_confidence,
+      eligibility_verified_at = v.eligibility_verified_at
+  FROM (VALUES
+${values.join(',\n')}
+  ) AS v(id, full_name, source_player_id, nationality, ipl_appearances, is_overseas, is_wicketkeeper, is_overseas_season, overseas_classification_status, overseas_classification_source_url, overseas_classification_evidence, eligibility_sources, eligibility_confidence, eligibility_verified_at)
+  WHERE p.id = v.id
+    AND p.full_name = v.full_name
+    AND p.source_player_id = v.source_player_id;
+  GET DIAGNOSTICS v_updated = ROW_COUNT;
+  IF v_updated <> ${normalized.length} THEN
+    RAISE EXCEPTION 'Eligibility import matched % players; expected ${normalized.length}', v_updated;
+  END IF;
+END;
+$eligibility_import$;
+COMMIT;
+`
 }
 
 async function main() {

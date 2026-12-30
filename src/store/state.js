@@ -209,6 +209,11 @@ export function hasVerifiedPlayerEligibility(player) {
       Number.isInteger(player.ipl_appearances) &&
       player.ipl_appearances >= 15 &&
       typeof player.is_overseas === 'boolean' &&
+      player.overseas_classification_status === 'verified' &&
+      typeof player.overseas_classification_source_url === 'string' &&
+      player.overseas_classification_source_url.startsWith('https://') &&
+      typeof player.overseas_classification_evidence === 'string' &&
+      player.overseas_classification_evidence.trim() &&
       typeof player.is_wicketkeeper === 'boolean' &&
       player.eligibility_verified_at &&
       sources &&

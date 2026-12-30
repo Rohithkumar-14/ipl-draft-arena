@@ -1,7 +1,7 @@
 import { getFranchiseStyleVars, renderFranchiseShield } from '../data/franchises.js'
 import { getSeatMember, getUserRoster, state } from '../store/state.js'
 import { BATTING_SLOTS, buildBattingSlotMap, getPlayerAttributeBadges } from '../utils/battingOrder.js'
-import { buildInviteUrl, esc, renderPlayerAvatar } from '../utils/dom.js'
+import { buildInviteUrl, esc, renderNationalityIndicator, renderPlayerAvatar } from '../utils/dom.js'
 
 function renderBadges(player) {
   const badges = getPlayerAttributeBadges(player)
@@ -42,7 +42,7 @@ function renderFinalTeamPanel(member, sideLabel) {
         <span class="final-player-item__num mono">No. ${pos}</span>
         ${renderPlayerAvatar(player || { full_name: '?' }, { size: 38 })}
         <span class="final-player-item__info">
-          <span class="final-player-item__name">${esc(player?.full_name || 'Player')}</span>
+          <span class="final-player-item__name">${esc(player?.full_name || 'Player')} ${renderNationalityIndicator(player)}</span>
           <span class="final-player-item__meta">
             <span class="mono pick-mini">PICK #${sel.pick_order}</span>
             ${renderBadges(player)}
@@ -76,7 +76,7 @@ function renderFinalTeamPanel(member, sideLabel) {
               const p = state.refData?.playerById?.[sel.player_id]
               return `
                 <li class="unassigned-row">
-                  <span>${esc(p?.full_name || 'Player')} <small class="mono">PICK #${sel.pick_order}</small> ${renderBadges(p)}</span>
+                  <span>${esc(p?.full_name || 'Player')} ${renderNationalityIndicator(p)} <small class="mono">PICK #${sel.pick_order}</small> ${renderBadges(p)}</span>
                   ${
                     canEdit
                       ? `
@@ -150,7 +150,7 @@ function renderFinalTeamPanel(member, sideLabel) {
               <div class="final-impact-card__content">
                 ${renderPlayerAvatar(impPlayer || { full_name: '?' }, { size: 54, accentColor: '#F4BD50' })}
                 <div class="final-impact-card__info">
-                  <strong>${esc(impPlayer?.full_name || 'Impact Player')}</strong>
+                  <strong>${esc(impPlayer?.full_name || 'Impact Player')} ${renderNationalityIndicator(impPlayer)}</strong>
                   <span class="final-player-item__meta">
                     <span class="mono">PICK #${impSel.pick_order} · 12TH MAN</span>
                     ${renderBadges(impPlayer)}

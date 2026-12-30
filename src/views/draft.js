@@ -15,7 +15,7 @@ import {
   state,
 } from '../store/state.js'
 import { BATTING_SLOTS, buildBattingSlotMap, getPlayerAttributeBadges } from '../utils/battingOrder.js'
-import { esc, normalizeSearchText, renderPlayerAvatar } from '../utils/dom.js'
+import { esc, normalizeSearchText, renderNationalityIndicator, renderPlayerAvatar } from '../utils/dom.js'
 
 /**
  * Computes the filtered player list from the cached 389-player dataset.
@@ -137,7 +137,7 @@ export function renderPlayerResultsHtml() {
           <div class="player-card__main">
             ${renderPlayerAvatar(p, { size: 46, accentColor: isImpact ? '#F4BD50' : null })}
             <div class="player-card__info">
-              <h3 class="player-card__name" title="${esc(p.full_name)}">${esc(p.full_name)}</h3>
+              <h3 class="player-card__name" title="${esc(p.full_name)}"><span>${esc(p.full_name)}</span>${renderNationalityIndicator(p)}</h3>
               <div class="player-card__franchises">${franchiseBadges}${extraCount}</div>
             </div>
           </div>
@@ -212,7 +212,7 @@ function renderTeamPanel(member, isActiveTurn, { isCompact = false } = {}) {
             ? `
               ${renderPlayerAvatar(player, { size: 26 })}
               <span class="roster-slot__text">
-                <span class="roster-slot__name" title="${esc(player.full_name)}">${esc(player.full_name)}</span>
+                <span class="roster-slot__name" title="${esc(player.full_name)}"><span>${esc(player.full_name)}</span>${renderNationalityIndicator(player)}</span>
                 <span class="roster-slot__sub">
                   <span class="mono pick-mini">P#${sel.pick_order}</span>
                   ${renderAttributeBadges(player)}
@@ -249,7 +249,7 @@ function renderTeamPanel(member, isActiveTurn, { isCompact = false } = {}) {
               const p = state.refData?.playerById?.[sel.player_id]
               return `
                 <li class="unassigned-row">
-                  <span>${esc(p?.full_name || 'Player')} <small class="mono">P#${sel.pick_order}</small></span>
+                  <span>${esc(p?.full_name || 'Player')} ${renderNationalityIndicator(p)} <small class="mono">P#${sel.pick_order}</small></span>
                   ${
                     canEdit
                       ? `
@@ -315,7 +315,7 @@ function renderTeamPanel(member, isActiveTurn, { isCompact = false } = {}) {
               <div class="impact-slot__player">
                 ${renderPlayerAvatar(impPlayer, { size: 32, accentColor: '#F4BD50' })}
                 <div class="impact-slot__meta">
-                  <strong>${esc(impPlayer.full_name)}</strong>
+                  <strong>${esc(impPlayer.full_name)} ${renderNationalityIndicator(impPlayer)}</strong>
                   ${
                     canEdit
                       ? `
@@ -360,7 +360,7 @@ function renderPickHistoryHtml() {
               <span class="history-item__order mono">#${sel.pick_order}</span>
               ${renderPlayerAvatar(player || { full_name: '?' }, { size: 34, accentColor: isImpact ? '#F4BD50' : null })}
               <div class="history-item__info">
-                <strong>${esc(player?.full_name || 'Player')}</strong>
+                <strong>${esc(player?.full_name || 'Player')} ${renderNationalityIndicator(player)}</strong>
                 <span>${esc(member?.display_name || 'Player')} ${member?.franchise_id ? `(${esc(member.franchise_id)})` : ''} · ${isImpact ? `Impact Player${sel.batting_position ? ` (Plan No. ${sel.batting_position})` : ''}` : `Draft #${sel.pick_number}${sel.batting_position ? ` · Bat No. ${sel.batting_position}` : ''}`}</span>
               </div>
               ${isImpact ? `<span class="impact-mini-badge">IMPACT</span>` : ''}

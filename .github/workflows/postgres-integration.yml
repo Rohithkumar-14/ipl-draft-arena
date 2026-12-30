@@ -47,11 +47,22 @@ jobs:
       - name: Create test-only baseline schema
         run: psql -X -v ON_ERROR_STOP=1 --file=tests/postgres/live-schema-baseline.sql
 
+      - name: Load simulated existing room state before migration
+        run: psql -X -v ON_ERROR_STOP=1 --file=tests/postgres/pre-migration-fixtures.sql
+
+      - name: Check existing picks against reviewed eligibility facts
+        run: |
+          node scripts/build-existing-selection-preflight.mjs data/player-eligibility.import.json data/player-roster.expected.json > "$RUNNER_TEMP/existing-selection-preflight.sql"
+          psql -X -v ON_ERROR_STOP=1 --file="$RUNNER_TEMP/existing-selection-preflight.sql"
+
       - name: Execute the migration on temporary PostgreSQL
         run: psql -X -v ON_ERROR_STOP=1 --file=supabase/migrations/20261228053200_room_scoped_draft_and_batting_order.sql
 
       - name: Apply verified player eligibility rules on temporary PostgreSQL
         run: psql -X -v ON_ERROR_STOP=1 --file=supabase/migrations/20261228053201_verified_player_eligibility_rules.sql
+
+      - name: Apply season-aware overseas classification on temporary PostgreSQL
+        run: psql -X -v ON_ERROR_STOP=1 --file=supabase/migrations/20261228053202_season_aware_overseas_classification.sql
 
       - name: Load temporary test fixtures
         run: psql -X -v ON_ERROR_STOP=1 --file=tests/postgres/fixtures.sql
